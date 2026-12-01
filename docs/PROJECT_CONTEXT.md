@@ -59,6 +59,13 @@ replacement for the full Qwen3-8B reference benchmark or a change to the weight-
 core. See `reports/tokenizer-embedding-qwen3-30b-a3b-pilot.md` and
 `experiments/tokenizer_embedding/README.md`.
 
+A separate successor pipeline is now staged under `experiments/contextual_dora/` for
+model-specific candidate tiers, sentence-context translation SFT, new-token embedding
+deltas, and language-attention q/k/v/o DoRA. It pins Qwen3-30B-A3B and the 30.7B dense
+Gemma 4 31B model. CPU preflight found enough leakage-free TICO-19 `dev` coverage for
+only a 64-token tier; no GPU job or model-quality result has been produced. See
+`reports/contextual-dora-preflight.md`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
@@ -90,6 +97,8 @@ core. See `reports/tokenizer-embedding-qwen3-30b-a3b-pilot.md` and
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
+6. Run the contextual embedding + DoRA 64-token Slurm pilot one model at a time; do
+   not expand tiers until the declared gates pass and more disjoint context exists.
 
 ## Starting a new OMX session
 

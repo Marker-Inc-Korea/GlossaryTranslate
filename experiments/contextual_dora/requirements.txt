@@ -1,0 +1,5 @@
+torch==2.9.1
+transformers==5.5.3
+peft==0.20.0
+accelerate==1.12.0
+safetensors==0.7.0

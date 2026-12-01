@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "scope": "64-token contextual embedding plus q/k/v/o DoRA validation only",
+  "candidate_inventory": {
+    "legacy_qwen_manifest": "results/tokenizer-embedding/tokenizer-embedding-30b-pilot-final-20261201-033928/adapter/manifest.json",
+    "note": "The legacy 3,298-token inventory may be audited, but evaluation-derived statistics are never valid training input."
+  },
+  "context_sources": [
+    {
+      "upstream": "TICO-19 dev en-ru",
+      "raw_archive": "data/raw/tico19/tico19-testset.zip",
+      "terminology": "data/raw/tico19/terminologies/f_en-ru_RU.csv",
+      "prepared": "data/processed/contextual-dora/tico19-dev-en-ru.jsonl"
+    },
+    {
+      "upstream": "TICO-19 dev en-es-LA",
+      "raw_archive": "data/raw/tico19/tico19-testset.zip",
+      "terminology": "data/raw/tico19/terminologies/f_en-es_XX.csv",
+      "prepared": "data/processed/contextual-dora/tico19-dev-en-es-la.jsonl"
+    },
+    {
+      "upstream": "TICO-19 dev en-zh",
+      "raw_archive": "data/raw/tico19/tico19-testset.zip",
+      "terminology": "data/raw/tico19/terminologies/f_en-zh_CN.csv",
+      "prepared": "data/processed/contextual-dora/tico19-dev-en-zh.jsonl"
+    }
+  ],
+  "evaluation_config": "experiments/tokenizer_embedding/studies.json",
+  "artifacts": {
+    "candidate_template": "results/contextual-dora/candidates/{model_key}",
+    "sft_template": "results/contextual-dora/sft/{model_key}/tier-64.jsonl",
+    "run_template": "results/contextual-dora/runs/{model_key}/{run_tag}"
+  },
+  "pilot": {
+    "tier": 64,
+    "epochs": 1,
+    "max_length": 2048,
+    "dora_rank": 16,
+    "dora_alpha": 32,
+    "dora_dropout": 0.05,
+    "dora_learning_rate": 0.00006,
+    "embedding_learning_rate": 0.00003,
+    "gradient_accumulation": 16,
+    "warmup_ratio": 0.03,
+    "min_lr_ratio": 0.15,
+    "pretrain_max_term_success_drop_pp": 10.0,
+    "pretrain_max_chrf_drop": 3.0,
+    "seed": 17
+  },
+  "stop_conditions": [
+    "fewer than 64 eligible candidates with at least two occurrences and two documents",
+    "any train/evaluation source fingerprint overlap",
+    "any tokenizer round-trip or mean-initialization failure",
+    "any trainable parameter outside new-token deltas and language q/k/v/o DoRA",
+    "any change to a pre-existing embedding row",
+    "expanded_init safety regression large enough to invalidate training"
+  ]
+}

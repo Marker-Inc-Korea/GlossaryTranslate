@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "models": {
+    "qwen3-30b-a3b": {
+      "model_id": "Qwen/Qwen3-30B-A3B",
+      "revision": "ad44e777bcd18fa416d9da3bd8f70d33ebb85d39",
+      "auto_class": "causal_lm",
+      "architecture": "MoE",
+      "license": "Apache-2.0"
+    },
+    "gemma4-31b": {
+      "model_id": "google/gemma-4-31B-it",
+      "revision": "842da3794eaa0b77d5f08bae87a17459d91ff475",
+      "auto_class": "multimodal_lm",
+      "architecture": "30.7B dense; text-only inputs in this experiment",
+      "license": "Apache-2.0"
+    }
+  }
+}

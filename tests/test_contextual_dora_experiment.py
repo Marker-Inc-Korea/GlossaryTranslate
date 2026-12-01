@@ -1,0 +1,443 @@
+import json
+import math
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from experiments.contextual_dora.build_sft import build_sft_rows
+from experiments.contextual_dora.candidate_analysis import _glossary_strings, analyze_candidates
+from experiments.contextual_dora.check_gate import check_gate
+from experiments.contextual_dora.common import (
+    Candidate,
+    assert_training_rows,
+    candidate_is_eligible,
+    candidate_score,
+    count_literal,
+    text_fingerprint,
+)
+from experiments.contextual_dora.modeling import (
+    attention_target_names,
+    load_model_spec,
+    token_training_config,
+    trainable_parameter_manifest,
+)
+from experiments.contextual_dora.prepare_contexts import (
+    _split_for,
+    prepare_tico19_contexts,
+)
+from experiments.contextual_dora.train import masked_sft_example, validate_sft_manifest
+
+
+def _context(
+    row_id: str,
+    document_id: str,
+    source: str,
+    target: str,
+    *,
+    split: str = "train",
+) -> dict:
+    return {
+        "id": row_id,
+        "split": split,
+        "document_id": document_id,
+        "source": source,
+        "target": target,
+        "source_sha256": text_fingerprint(source),
+        "target_sha256": text_fingerprint(target),
+    }
+
+
+def test_candidate_score_matches_reference_formula() -> None:
+    actual = candidate_score(
+        count=9,
+        token_saving=3,
+        character_length=8,
+        seen_on_both_sides=True,
+    )
+
+    expected = math.log1p(9) * 4 * math.sqrt(8) * 1.10
+    assert actual == pytest.approx(expected)
+
+
+def test_literal_count_protects_ascii_word_boundaries() -> None:
+    assert count_literal("central bank and CENTRAL BANK", "central bank") == 2
+    assert count_literal("central banking", "central bank") == 0
+    assert count_literal("xrate rate ratey", "rate") == 1
+
+
+def test_candidate_analysis_counts_frequency_documents_and_sides() -> None:
+    rows = [
+        _context("1", "doc-a", "Use central bank guidance.", "central bank guidance"),
+        _context("2", "doc-a", "The central bank acts.", "otra frase"),
+        _context("3", "doc-b", "A central bank report.", "central bank report"),
+    ]
+
+    candidates = analyze_candidates({"central bank": (10, 11, 12)}, rows)
+
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.count == 5
+    assert candidate.doc_count == 2
+    assert candidate.source_count == 3
+    assert candidate.target_count == 2
+    assert candidate.sides == ("src", "trans")
+    assert candidate.token_saving == 2
+
+
+def test_glossary_candidate_strings_normalize_whitespace() -> None:
+    rows = [
+        {
+            "proper_terms": [
+                {"source": "  central   bank ", "target": " banco central "},
+                {"source": "central bank", "target": "banco central"},
+            ]
+        }
+    ]
+
+    assert _glossary_strings(rows) == {"central bank", "banco central"}
+
+
+def test_candidate_eligibility_uses_document_frequency_gate() -> None:
+    candidate = Candidate(
+        token="central bank",
+        old_subtoken_ids=(1, 2, 3),
+        count=5,
+        doc_count=1,
+        sides=("src",),
+        source_count=5,
+        target_count=0,
+    )
+
+    assert not candidate_is_eligible(
+        candidate,
+        min_frequency=2,
+        min_doc_frequency=2,
+    )
+
+
+def test_training_rows_require_split_document_and_fingerprints() -> None:
+    valid = _context("1", "doc-a", "source", "target")
+    assert assert_training_rows([valid]) == [valid]
+
+    invalid = dict(valid, source_sha256="wrong")
+    with pytest.raises(ValueError, match="source_sha256"):
+        assert_training_rows([invalid])
+
+
+def test_document_split_is_group_stable() -> None:
+    first = _split_for("tico19-document-a", validation_ratio=0.1, seed=17)
+    second = _split_for("tico19-document-a", validation_ratio=0.1, seed=17)
+
+    assert first == second
+    assert first in {"train", "validation"}
+
+
+def test_context_builder_keeps_unmatched_rows_for_replay(tmp_path: Path) -> None:
+    archive = tmp_path / "tico.zip"
+    member = "tico19-testset/dev/dev.en-ru.tsv"
+    content = (
+        "sourceString\ttargetString\tstringID\turl\tlicense\n"
+        "central bank acts\tцентральный банк действует\tdoc:1\thttps://example/doc\tCC0\n"
+        "ordinary sentence\tобычное предложение\tdoc:2\thttps://example/doc\tCC0\n"
+    )
+    with zipfile.ZipFile(archive, "w") as handle:
+        handle.writestr(member, content)
+    terminology = tmp_path / "terms.csv"
+    terminology.write_text(
+        "sourceString,targetString,description\n"
+        "central bank,центральный банк,finance term\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "contexts.jsonl"
+
+    manifest = prepare_tico19_contexts(
+        archive,
+        terminology,
+        output,
+        target_lang="ru",
+        validation_ratio=0.1,
+        seed=17,
+    )
+    rows = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+
+    assert manifest["rows"] == 2
+    assert manifest["documents"] == 1
+    assert {row["document_id"] for row in rows} == {rows[0]["document_id"]}
+    assert sorted(len(row["proper_terms"]) for row in rows) == [0, 1]
+
+
+def test_build_sft_uses_real_context_and_deterministic_replay() -> None:
+    contexts = [
+        _context("term", "doc-a", "A central bank acts.", "El banco central actúa."),
+        _context("replay", "doc-b", "General sentence.", "Frase general."),
+    ]
+
+    rows = build_sft_rows(contexts, ["central bank"], replay_ratio=1.0, seed=17)
+
+    assert [row["id"] for row in rows] == ["term", "replay"]
+    assert rows[0]["messages"][1]["content"] == "A central bank acts."
+    assert rows[0]["messages"][2]["content"] == "El banco central actúa."
+    assert rows[0]["matched_new_tokens"] == ["central bank"]
+    assert rows[1]["is_replay"] is True
+
+
+def test_attention_targets_exclude_vision_and_experts() -> None:
+    class FakeModel:
+        def named_modules(self):
+            names = [
+                "model.layers.0.self_attn.q_proj",
+                "model.layers.0.self_attn.k_proj",
+                "model.layers.0.self_attn.v_proj",
+                "model.layers.0.self_attn.o_proj",
+                "vision.layers.0.self_attn.q_proj",
+                "model.experts.0.self_attn.q_proj",
+            ]
+            return [(name, object()) for name in names]
+
+    assert attention_target_names(FakeModel()) == [
+        "model.layers.0.self_attn.k_proj",
+        "model.layers.0.self_attn.o_proj",
+        "model.layers.0.self_attn.q_proj",
+        "model.layers.0.self_attn.v_proj",
+    ]
+
+
+def test_attention_targets_require_balanced_qkvo() -> None:
+    class FakeModel:
+        def named_modules(self):
+            return [("model.layers.0.self_attn.q_proj", object())]
+
+    with pytest.raises(ValueError, match="unbalanced"):
+        attention_target_names(FakeModel())
+
+
+def test_trainable_scope_allows_only_token_delta_and_dora() -> None:
+    class FakeParameter:
+        requires_grad = True
+        shape = (2, 3)
+
+        def numel(self):
+            return 6
+
+    class FakeModel:
+        def named_parameters(self):
+            return [
+                ("base.trainable_tokens_delta", FakeParameter()),
+                ("base.self_attn.q_proj.lora_A.default.weight", FakeParameter()),
+                ("base.self_attn.q_proj.lora_magnitude_vector.default.weight", FakeParameter()),
+            ]
+
+    manifest = trainable_parameter_manifest(FakeModel())
+
+    assert manifest["counts_by_kind"] == {
+        "new_token_embedding": 1,
+        "attention_dora": 2,
+    }
+    assert manifest["total"] == 18
+
+
+def test_trainable_scope_rejects_base_weights() -> None:
+    class FakeParameter:
+        requires_grad = True
+        shape = (1,)
+
+        def numel(self):
+            return 1
+
+    class FakeModel:
+        def named_parameters(self):
+            return [
+                ("base.trainable_tokens_delta", FakeParameter()),
+                ("base.self_attn.q_proj.lora_A.default.weight", FakeParameter()),
+                ("base.layers.0.mlp.weight", FakeParameter()),
+            ]
+
+    with pytest.raises(ValueError, match="unexpected trainable"):
+        trainable_parameter_manifest(FakeModel())
+
+
+def test_untied_model_trains_input_and_output_new_token_rows() -> None:
+    input_module = object()
+    output_module = object()
+
+    class FakeModel:
+        def get_input_embeddings(self):
+            return input_module
+
+        def get_output_embeddings(self):
+            return output_module
+
+        def named_modules(self):
+            return [
+                ("model.embed_tokens", input_module),
+                ("lm_head", output_module),
+            ]
+
+    assert token_training_config(FakeModel(), [100, 101], tied=False) == {
+        "model.embed_tokens": [100, 101],
+        "lm_head": [100, 101],
+    }
+
+
+def test_tied_model_uses_peft_tied_token_training() -> None:
+    input_module = object()
+
+    class FakeModel:
+        def get_input_embeddings(self):
+            return input_module
+
+        def get_output_embeddings(self):
+            return input_module
+
+        def named_modules(self):
+            return [("model.embed_tokens", input_module)]
+
+    assert token_training_config(FakeModel(), [100, 101], tied=True) == [100, 101]
+
+
+def test_masked_sft_example_supervises_only_assistant_tokens() -> None:
+    class FakeTokenizer:
+        def apply_chat_template(self, messages, **kwargs):
+            assert kwargs["tokenize"] is True
+            if len(messages) == 2:
+                assert kwargs["add_generation_prompt"] is True
+                return [1, 2, 3]
+            assert kwargs["add_generation_prompt"] is False
+            return [1, 2, 3, 4, 5]
+
+    row = {
+        "id": "row-1",
+        "messages": [
+            {"role": "system", "content": "translate"},
+            {"role": "user", "content": "source"},
+            {"role": "assistant", "content": "target"},
+        ],
+    }
+
+    assert masked_sft_example(FakeTokenizer(), row, 8) == {
+        "id": "row-1",
+        "input_ids": [1, 2, 3, 4, 5],
+        "labels": [-100, -100, -100, 4, 5],
+    }
+
+
+def test_model_matrix_pins_qwen_and_gemma4_revisions() -> None:
+    config = Path("experiments/contextual_dora/models.json")
+
+    qwen = load_model_spec(config, "qwen3-30b-a3b")
+    gemma = load_model_spec(config, "gemma4-31b")
+
+    assert qwen["model_id"] == "Qwen/Qwen3-30B-A3B"
+    assert gemma["model_id"] == "google/gemma-4-31B-it"
+    assert len(qwen["revision"]) == len(gemma["revision"]) == 40
+
+
+def test_sft_manifest_validation_checks_data_and_tier_hashes(tmp_path: Path) -> None:
+    tier = tmp_path / "tier.jsonl"
+    sft = tmp_path / "sft.jsonl"
+    manifest = tmp_path / "manifest.json"
+    tier.write_text('{"token":"term"}\n', encoding="utf-8")
+    sft.write_text('{"id":"row"}\n', encoding="utf-8")
+    from experiments.contextual_dora.common import sha256_file
+
+    manifest.write_text(
+        json.dumps(
+            {
+                "assistant_only_loss": True,
+                "evaluation_overlap_count": 0,
+                "tier": {"sha256": sha256_file(tier)},
+                "output": {"sha256": sha256_file(sft)},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert validate_sft_manifest(manifest, sft_path=sft, tier_path=tier)
+
+    sft.write_text('{"id":"changed"}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="output hash mismatch"):
+        validate_sft_manifest(manifest, sft_path=sft, tier_path=tier)
+
+
+def test_pilot_plan_records_ignored_data_and_output_paths() -> None:
+    payload = json.loads(
+        Path("experiments/contextual_dora/pilot_plan.json").read_text(encoding="utf-8")
+    )
+
+    assert payload["pilot"]["tier"] == 64
+    assert payload["pilot"]["epochs"] == 1
+    assert payload["evaluation_config"] == "experiments/tokenizer_embedding/studies.json"
+    assert payload["artifacts"]["run_template"].startswith("results/contextual-dora/")
+
+
+def test_pretrain_gate_rejects_large_expanded_init_regression(tmp_path: Path) -> None:
+    def evaluation(term_success: float, chrf: float) -> dict:
+        return {
+            "results": {
+                "Synthetic": {
+                    "metrics": {
+                        "modes": {
+                            "proper": {
+                                "term_success_rate": term_success,
+                                "chrf": chrf,
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    (tmp_path / "evaluation-base.json").write_text(
+        json.dumps(evaluation(0.80, 60.0)), encoding="utf-8"
+    )
+    (tmp_path / "evaluation-expanded_init.json").write_text(
+        json.dumps(evaluation(0.60, 58.0)), encoding="utf-8"
+    )
+
+    gate = check_gate(
+        tmp_path,
+        stage="pretrain",
+        max_term_drop_pp=10.0,
+        max_chrf_drop=3.0,
+    )
+
+    assert gate["passed"] is False
+    assert any("term success" in failure for failure in gate["failures"])
+
+
+def test_posttrain_gate_requires_recovery_over_expanded_init(tmp_path: Path) -> None:
+    def evaluation(term_success: float, chrf: float) -> dict:
+        return {
+            "results": {
+                "Synthetic": {
+                    "metrics": {
+                        "modes": {
+                            "proper": {
+                                "term_success_rate": term_success,
+                                "chrf": chrf,
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    for variant, values in {
+        "base": (0.80, 60.0),
+        "expanded_init": (0.72, 58.0),
+        "contextual_trained": (0.75, 57.5),
+    }.items():
+        (tmp_path / f"evaluation-{variant}.json").write_text(
+            json.dumps(evaluation(*values)), encoding="utf-8"
+        )
+
+    gate = check_gate(
+        tmp_path,
+        stage="posttrain",
+        max_term_drop_pp=10.0,
+        max_chrf_drop=3.0,
+    )
+
+    assert gate["passed"] is False
+    assert any("expanded-init chrF" in failure for failure in gate["failures"])

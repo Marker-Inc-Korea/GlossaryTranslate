@@ -1,0 +1,117 @@
+# Contextual embedding + DoRA experiment
+
+This is a separate successor to `experiments/tokenizer_embedding/`. It does not edit
+or overwrite that embedding-only pilot. The package core remains weight-free.
+
+## Safety boundary and current data status
+
+The old Qwen pilot added 3,298 strings selected from benchmark records. Those strings
+can be re-audited to explain the old run, but benchmark frequency or reference text
+must not select training tokens. `candidate_analysis.py --evaluation-audit-only`
+therefore marks every generated tier `eligible_for_training=false`, and
+`build_sft.py` refuses to consume it.
+
+The first leakage-free contextual source is the separate TICO-19 `dev` split. The
+builder groups rows by a stable upstream document key, assigns whole documents to
+train or validation, and stores only ignored local JSONL. The public repository does
+not currently contain a separate IT or finance parallel training source. Those
+domains remain blocked until a public, licensed, document-disjoint training source is
+declared; WMT25 evaluation references are not training data.
+
+Raw contextual JSONL, tier token strings, predictions, adapters, and model weights
+stay under ignored `data/processed/` or `results/` paths.
+
+## Model matrix
+
+`models.json` pins two immutable public checkpoints:
+
+- `Qwen/Qwen3-30B-A3B` (MoE)
+- `google/gemma-4-31B-it` (30.7B dense Gemma 4)
+
+Gemma 4 is loaded as a multimodal conditional-generation model but this experiment
+uses text only. Model licenses remain separate from this repository's code license.
+
+## CPU preparation
+
+Prepare each TICO-19 dev direction. Repeat with the `es-LA` and `zh` paths declared in
+`pilot_plan.json`.
+
+```bash
+source .venv/bin/activate
+python -m experiments.contextual_dora.prepare_contexts \
+  --archive data/raw/tico19/tico19-testset.zip \
+  --terminology data/raw/tico19/terminologies/f_en-ru_RU.csv \
+  --target-lang ru \
+  --output data/processed/contextual-dora/tico19-dev-en-ru.jsonl \
+  --manifest results/contextual-dora/context-manifests/tico19-dev-en-ru.json
+```
+
+Audit the exact old 3,298-token Qwen inventory without making it trainable:
+
+```bash
+python -m experiments.contextual_dora.candidate_analysis \
+  --legacy-manifest results/tokenizer-embedding/tokenizer-embedding-30b-pilot-final-20261201-033928/adapter/manifest.json \
+  --input data/processed/tico19-en-ru-500.jsonl \
+  --input data/processed/tico19-en-es-la-500.jsonl \
+  --input data/processed/tico19-en-zh-500.jsonl \
+  --input data/processed/wmt25-it-en-de-500.jsonl \
+  --input data/processed/wmt25-it-en-es-500.jsonl \
+  --input data/processed/wmt25-it-en-ru-500.jsonl \
+  --input data/processed/wmt25-finance-en-zh-10.jsonl \
+  --input data/processed/wmt25-finance-zh-en-10.jsonl \
+  --evaluation-audit-only \
+  --output results/contextual-dora/legacy-audit-qwen3
+```
+
+For a training tier, **do not pass the legacy manifest**. Build the candidate universe
+from the three prepared train files and the pinned model tokenizer. For Qwen:
+
+```bash
+python -m experiments.contextual_dora.candidate_analysis \
+  --model Qwen/Qwen3-30B-A3B \
+  --revision ad44e777bcd18fa416d9da3bd8f70d33ebb85d39 \
+  --input data/processed/contextual-dora/tico19-dev-en-ru.jsonl \
+  --input data/processed/contextual-dora/tico19-dev-en-es-la.jsonl \
+  --input data/processed/contextual-dora/tico19-dev-en-zh.jsonl \
+  --output results/contextual-dora/candidates/qwen3-30b-a3b
+```
+
+For Gemma 4, substitute `google/gemma-4-31B-it`, its revision from `models.json`, and
+the output directory `results/contextual-dora/candidates/gemma4-31b`. This recalculates
+model-specific original subtoken IDs. Current preflight produces a complete 64 tier
+for each model, but not a complete 128/256/512 tier.
+
+Build SFT only from a training-eligible tier:
+
+```bash
+python -m experiments.contextual_dora.build_sft \
+  --input data/processed/contextual-dora/tico19-dev-en-ru.jsonl \
+  --input data/processed/contextual-dora/tico19-dev-en-es-la.jsonl \
+  --input data/processed/contextual-dora/tico19-dev-en-zh.jsonl \
+  --tier results/contextual-dora/candidates/qwen3-30b-a3b/tier-64.jsonl \
+  --candidate-summary results/contextual-dora/candidates/qwen3-30b-a3b/candidate_summary.json \
+  --evaluation-config experiments/tokenizer_embedding/studies.json \
+  --output results/contextual-dora/sft/qwen3-30b-a3b/tier-64.jsonl \
+  --manifest results/contextual-dora/sft/qwen3-30b-a3b/tier-64.manifest.json
+```
+
+## GPU gate
+
+All model loading, preflight, training, and evaluation are run by
+`experiments/slurm/run_contextual_dora_pilot.sbatch`. The script refuses a dirty
+tracked tree, a non-Slurm CUDA process, incomplete 64-token/SFT inputs, or a GPU with
+less than roughly 90 GiB. It trains exactly one epoch and evaluates the same records
+and deterministic decoding in:
+
+1. `base` × `no_term`/`proper`
+2. `expanded_init` × `no_term`/`proper`
+3. `contextual_trained` × `no_term`/`proper`
+
+Before training, the script stops if `expanded_init` loses more than 10 percentage
+points of proper-prompt terminology success or 3 chrF against `base` in any study.
+After training it also requires recovery over `expanded_init`; failure preserves the
+run artifacts but blocks tier expansion.
+
+Do not submit the 128/256/512 tiers until the 64-token run satisfies the stop and
+expansion rules in
+[`REFERENCE_METHOD_HANDOFF.md`](../tokenizer_embedding/REFERENCE_METHOD_HANDOFF.md).

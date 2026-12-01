@@ -116,3 +116,34 @@ guidance, tokenizer expansion, and embedding training.
 translations, for adaptation. Freeze every pre-existing embedding row and Transformer
 parameter, keep raw predictions and learned rows out of Git, pin model revisions, and
 label subset evaluations as pilots rather than universal performance evidence.
+
+## 12. Contextual embedding and attention DoRA is a separate gated successor
+
+**Date:** 2026-12-01
+
+**Decision:** Preserve the embedding-only pilot unchanged and implement a separate
+`experiments/contextual_dora/` successor. Candidate tiers are 64/128/256/512; the
+first GPU run is fixed to 64 tokens and one epoch. Mean-of-original-subtokens
+initialization remains the baseline, while only new-token embedding deltas and
+language-model self-attention `q_proj`, `k_proj`, `v_proj`, and `o_proj` DoRA are
+trainable.
+
+**Models:** Compare the pinned public `Qwen/Qwen3-30B-A3B` checkpoint with the pinned
+public `google/gemma-4-31B-it` checkpoint. The latter is the 30.7B dense Gemma 4 model
+that matches the architecture scale described in the method handoff. Model licenses
+and weights remain separate from the Apache-2.0 package.
+
+**Data constraint:** Candidate statistics and SFT examples must come only from a
+declared public training split grouped by document. Evaluation source fingerprints
+must be disjoint. The old 3,298 candidates may be re-audited against evaluation data
+only when the output is marked ineligible for training. TICO-19 `dev` is the first
+available contextual train/validation source; no WMT25 evaluation reference may be
+used as training data. IT and finance contextual training remain blocked until a
+separate licensed source is declared.
+
+**Execution gate:** Model loading and every other CUDA action require Slurm. Commit
+the exact model revision, data/config paths, output template, and stop conditions
+before submission. Abort on tokenizer round-trip failure, mean-initialization failure,
+unexpected trainable parameters, any changed pre-existing embedding row, or train/eval
+overlap. Evaluate `base`, `expanded_init`, and `contextual_trained` on identical
+`no_term` and `proper` records before considering a larger tier.

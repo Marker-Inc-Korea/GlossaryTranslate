@@ -163,6 +163,13 @@ kept as a reproducible negative result rather than part of the package core. See
 [tokenizer and embedding adaptation report](reports/tokenizer-embedding-qwen3-30b-a3b-pilot.md)
 and [experiment instructions](experiments/tokenizer_embedding/README.md).
 
+A separate successor experiment now stages sentence-context translation SFT with
+selected new-token embeddings and self-attention q/k/v/o DoRA for pinned Qwen3-30B-A3B
+and Gemma 4 31B checkpoints. Only CPU candidate/data preflight is complete; no GPU
+quality result is claimed. See the
+[contextual DoRA preflight](reports/contextual-dora-preflight.md) and
+[experiment instructions](experiments/contextual_dora/README.md).
+
 For production planning, see the
 [organization adoption guide](docs/organization-adoption.md). For release steps,
 see [GitHub and Hugging Face publishing](docs/publishing.md). The project's scope
