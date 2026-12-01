@@ -1,5 +1,12 @@
 # Tokenizer expansion and embedding-only adaptation experiment
 
+> Before designing a separate contextual successor experiment, read the Korean technical handoff:
+> [`REFERENCE_METHOD_HANDOFF.md`](REFERENCE_METHOD_HANDOFF.md). It documents the
+> previous contextual SFT + trainable embeddings + attention DoRA method, explains why
+> the present embedding-only pilot is not equivalent, and defines staged validation
+> gates for a Qwen3 implementation. Preserve this embedding-only pilot and its negative
+> report as an unchanged baseline.
+
 This experiment is deliberately separate from the package's weight-free glossary RAG
 core. It measures whether adding glossary strings to a model tokenizer and updating
 only their new input/output embedding rows changes translation and glossary adherence.
