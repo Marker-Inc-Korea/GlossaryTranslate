@@ -96,3 +96,23 @@ glossary.
 
 **Reason:** The eight committed studies demonstrate the method's usefulness and its
 tradeoffs, but broader generalization requires additional paired experiments.
+
+## 11. Keep tokenizer and embedding adaptation as a separate optional experiment
+
+**Date:** 2026-12-01
+
+**Decision:** Test glossary-specific tokenizer expansion and newly added embedding-row
+training as an explicitly separate experiment. Do not make it a dependency of the
+weight-free package core or replace the Qwen3-8B reference benchmark with its pilot
+results.
+
+**Reason:** Some deployments may benefit from adapting model representations to a
+stable organization termbase, while others require terminology to remain independently
+updatable. Reporting `base`, decomposition-mean `expanded_init`, and
+`expanded_trained` variants on identical records distinguishes prompt-time glossary
+guidance, tokenizer expansion, and embedding training.
+
+**Constraints:** Use only public matched glossary pairs, never benchmark reference
+translations, for adaptation. Freeze every pre-existing embedding row and Transformer
+parameter, keep raw predictions and learned rows out of Git, pin model revisions, and
+label subset evaluations as pilots rather than universal performance evidence.

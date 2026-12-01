@@ -1,4 +1,6 @@
 .venv/
+.gpu-venv/
+.omx/
 __pycache__/
 *.py[cod]
 *.egg-info/

@@ -51,6 +51,14 @@ Canonical evidence:
 - `docs/evaluation.md`
 - `docs/public-data.md`
 
+A separate optional tokenizer/embedding pilot used `Qwen/Qwen3-30B-A3B` on a
+deterministic subset. Raw-token expansion with decomposition-mean initialization and
+new-row-only training underperformed the unmodified tokenizer in all eight studies at
+fixed correct-glossary prompting. This is a reproducible negative result, not a
+replacement for the full Qwen3-8B reference benchmark or a change to the weight-free
+core. See `reports/tokenizer-embedding-qwen3-30b-a3b-pilot.md` and
+`experiments/tokenizer_embedding/README.md`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0

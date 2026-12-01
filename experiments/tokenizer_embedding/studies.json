@@ -1,0 +1,66 @@
+[
+  {
+    "label": "Medical en-ru",
+    "path": "data/processed/tico19-en-ru-500.jsonl",
+    "modes": ["no_term", "proper"],
+    "max_new_tokens": 512,
+    "toy_limit": 8,
+    "pilot_limit": 100
+  },
+  {
+    "label": "Medical en-es-LA",
+    "path": "data/processed/tico19-en-es-la-500.jsonl",
+    "modes": ["no_term", "proper"],
+    "max_new_tokens": 512,
+    "toy_limit": 8,
+    "pilot_limit": 100
+  },
+  {
+    "label": "Medical en-zh",
+    "path": "data/processed/tico19-en-zh-500.jsonl",
+    "modes": ["no_term", "proper"],
+    "max_new_tokens": 512,
+    "toy_limit": 8,
+    "pilot_limit": 100
+  },
+  {
+    "label": "IT en-de",
+    "path": "data/processed/wmt25-it-en-de-500.jsonl",
+    "modes": ["no_term", "proper", "random"],
+    "max_new_tokens": 512,
+    "toy_limit": 8,
+    "pilot_limit": 100
+  },
+  {
+    "label": "IT en-es",
+    "path": "data/processed/wmt25-it-en-es-500.jsonl",
+    "modes": ["no_term", "proper", "random"],
+    "max_new_tokens": 512,
+    "toy_limit": 8,
+    "pilot_limit": 100
+  },
+  {
+    "label": "IT en-ru",
+    "path": "data/processed/wmt25-it-en-ru-500.jsonl",
+    "modes": ["no_term", "proper", "random"],
+    "max_new_tokens": 512,
+    "toy_limit": 8,
+    "pilot_limit": 100
+  },
+  {
+    "label": "Finance en-zh",
+    "path": "data/processed/wmt25-finance-en-zh-10.jsonl",
+    "modes": ["no_term", "proper", "random"],
+    "max_new_tokens": 4096,
+    "toy_limit": 1,
+    "pilot_limit": 2
+  },
+  {
+    "label": "Finance zh-en",
+    "path": "data/processed/wmt25-finance-zh-en-10.jsonl",
+    "modes": ["no_term", "proper", "random"],
+    "max_new_tokens": 4096,
+    "toy_limit": 1,
+    "pilot_limit": 2
+  }
+]

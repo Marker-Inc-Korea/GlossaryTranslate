@@ -153,6 +153,16 @@ the package reports both metric families and does not claim universal quality ga
 See the full [public benchmark report](reports/public-benchmark-public-v2.md), including
 random-term controls and paired 95% bootstrap intervals.
 
+### Optional tokenizer/embedding pilot
+
+A separate `Qwen/Qwen3-30B-A3B` pilot tested raw glossary-token expansion,
+mean-of-subtokens initialization, and training only the newly assigned embedding rows.
+That recipe did **not** improve on the unmodified tokenizer: at fixed correct-glossary
+prompting it reduced terminology success in all eight pilot studies. It is therefore
+kept as a reproducible negative result rather than part of the package core. See the
+[tokenizer and embedding adaptation report](reports/tokenizer-embedding-qwen3-30b-a3b-pilot.md)
+and [experiment instructions](experiments/tokenizer_embedding/README.md).
+
 For production planning, see the
 [organization adoption guide](docs/organization-adoption.md). For release steps,
 see [GitHub and Hugging Face publishing](docs/publishing.md). The project's scope
