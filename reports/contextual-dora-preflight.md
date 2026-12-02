@@ -1,8 +1,10 @@
 # Contextual embedding + DoRA preflight
 
-This is a **CPU-only data and implementation preflight**, not a model-quality result.
-No Qwen3-30B-A3B or Gemma 4 training/evaluation job has been submitted. The previous
-embedding-only pilot and its negative result remain unchanged.
+This document records the **CPU-only data and implementation preflight completed on
+2026-12-01**. The subsequent Qwen3-30B-A3B 64-token initialization check is reported
+separately in
+[`contextual-dora-qwen-tier64-initialization.md`](contextual-dora-qwen-tier64-initialization.md).
+The previous embedding-only pilot and its negative result remain unchanged.
 
 ## Scope and data boundary
 
@@ -76,7 +78,7 @@ therefore a validation pilot, not evidence that 64 tokens are all sufficiently
 trained. Per-token and per-document results must be reviewed before adding another
 public context source.
 
-## Implemented GPU gates (not executed)
+## GPU gates declared before execution
 
 - Exact public model revisions are pinned in `experiments/contextual_dora/models.json`.
 - The tokenizer uses mean-of-original-subtokens initialization.
@@ -97,10 +99,11 @@ public context source.
 - A post-training failure blocks larger tiers if contextual training does not recover
   both terminology success and chrF over `expanded_init`.
 
-## Next executable step
+## Preflight conclusion at the time
 
-Install `experiments/contextual_dora/requirements.txt` in the GPU environment and
-submit **one model at a time** through
-`experiments/slurm/run_contextual_dora_pilot.sbatch`, starting at 64 tokens. The
-script requires a Slurm allocation and approximately 96 GiB GPU memory. No 128/256/
-512 job should be submitted with the current context source.
+The declared next step was to install `experiments/contextual_dora/requirements.txt`
+and submit **one model at a time** through
+`experiments/slurm/run_contextual_dora_pilot.sbatch`, starting at 64 tokens. That
+Qwen initialization check has now run and stopped at its pretraining safety gate;
+see the linked result report. No 128/256/512 job may be submitted with the current
+context source.
