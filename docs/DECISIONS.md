@@ -147,3 +147,43 @@ before submission. Abort on tokenizer round-trip failure, mean-initialization fa
 unexpected trainable parameters, any changed pre-existing embedding row, or train/eval
 overlap. Evaluate `base`, `expanded_init`, and `contextual_trained` on identical
 `no_term` and `proper` records before considering a larger tier.
+
+## 13. Scale contextual training with public UN data and keep test selection blind
+
+**Date:** 2026-12-03
+
+**Decision:** Add a new, separately named scaled contextual experiment built from the
+official United Nations Parallel Corpus v1.0 and the United Nations Thesaurus. Use
+107,720 document-grouped six-way alignments in four translation directions to create
+430,880 train rows, then split training into 302,774 contextual rows and 128,106
+general replay rows. Select 4,500 validation rows from a larger document-disjoint
+validation pool. The first GPU run remains a 64-token pilot and uses only a declared
+50,000/10,000 row cap for the two stages.
+
+**Reason:** The TICO-only successor had 1,261 train rows, whereas the reference method
+used 430,880 contextual/general examples. That gap is large enough to prevent a fair
+test of contextual embedding plus DoRA. The UN corpus supplies manually translated,
+public-domain English, Spanish, Russian, and Chinese text at the required scale. The
+UN Thesaurus supplies independently maintained multilingual terms in health,
+communications, finance, and science rather than deriving training tokens from the
+fixed TICO/WMT evaluation records.
+
+**Selection boundary:** Candidate counts use train annotations only. Train and
+validation are grouped by upstream document, exact fixed-test source fingerprints are
+excluded, and the fixed TICO/WMT test is opened only after the separately declared UN
+validation gate passes. The earlier TICO-only test failure must not be used to choose
+new tokens or tune thresholds.
+
+**Initialization gate:** The old failed run and its 10-point pretraining gate remain
+unchanged. The new run uses a validation-only catastrophic-initialization diagnostic
+before training (35 percentage points of terminology success or 10 chrF). This wider
+diagnostic is not evidence of model quality; it allows the predeclared recovery
+hypothesis to be trained. After training, the model must recover over `expanded_init`
+and remain within 10 terminology points and 3 chrF of base on validation before the
+fixed test can run.
+
+**Licensing:** UN Parallel Corpus text and UN Thesaurus data remain ignored local
+inputs. Only source URLs, terms, hashes, procedures, and aggregate statistics are
+committed. The Thesaurus is limited to non-commercial use with acknowledgement, so no
+derived term list, training text, adapter, or model artifact from this experiment is a
+general Apache-2.0 release artifact.

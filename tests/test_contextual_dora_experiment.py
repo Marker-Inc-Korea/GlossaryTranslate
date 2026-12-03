@@ -5,9 +5,17 @@ from pathlib import Path
 
 import pytest
 
+from experiments.contextual_dora.build_scaled_sft import build_scaled_sft
 from experiments.contextual_dora.build_sft import build_sft_rows
-from experiments.contextual_dora.candidate_analysis import _glossary_strings, analyze_candidates
+from experiments.contextual_dora.candidate_analysis import (
+    _glossary_strings,
+    _tier_document_floors,
+    analyze_annotated_candidates,
+    analyze_candidates,
+    build_nested_tiers,
+)
 from experiments.contextual_dora.check_gate import check_gate
+from experiments.contextual_dora.check_scaled_inputs import check_scaled_inputs
 from experiments.contextual_dora.common import (
     Candidate,
     assert_training_rows,
@@ -25,6 +33,10 @@ from experiments.contextual_dora.modeling import (
 from experiments.contextual_dora.prepare_contexts import (
     _split_for,
     prepare_tico19_contexts,
+)
+from experiments.contextual_dora.prepare_un_contexts import (
+    _document_key,
+    parse_un_thesaurus,
 )
 from experiments.contextual_dora.train import masked_sft_example, validate_sft_manifest
 
@@ -85,6 +97,43 @@ def test_candidate_analysis_counts_frequency_documents_and_sides() -> None:
     assert candidate.token_saving == 2
 
 
+def test_annotated_candidate_analysis_uses_term_matched_rows() -> None:
+    rows = [
+        {
+            **_context(
+                "1",
+                "doc-a",
+                "A central bank acts.",
+                "El banco central actúa.",
+            ),
+            "proper_terms": [
+                {"source": "central bank", "target": "banco central"}
+            ],
+        },
+        {
+            **_context(
+                "2",
+                "doc-b",
+                "The central bank reports.",
+                "Otro banco central informa.",
+            ),
+            "proper_terms": [
+                {"source": "central bank", "target": "banco central"}
+            ],
+        },
+    ]
+
+    candidates = analyze_annotated_candidates(
+        {"central bank": (1, 2), "banco central": (3, 4)},
+        rows,
+    )
+
+    by_token = {row.token: row for row in candidates}
+    assert by_token["central bank"].source_count == 2
+    assert by_token["central bank"].doc_count == 2
+    assert by_token["banco central"].target_count == 2
+
+
 def test_glossary_candidate_strings_normalize_whitespace() -> None:
     rows = [
         {
@@ -114,6 +163,37 @@ def test_candidate_eligibility_uses_document_frequency_gate() -> None:
         min_frequency=2,
         min_doc_frequency=2,
     )
+
+
+def test_nested_tiers_raise_exposure_floor_for_smaller_pilots() -> None:
+    candidates = [
+        Candidate(
+            token=f"term-{index:03d}",
+            old_subtoken_ids=(1, 2),
+            count=600 - index,
+            doc_count=600 - index,
+            sides=("src",),
+            source_count=600 - index,
+            target_count=0,
+        )
+        for index in range(520)
+    ]
+    floors = _tier_document_floors(
+        ["64:500", "128:400", "256:250", "512:10"],
+        default=10,
+    )
+
+    tiers = build_nested_tiers(
+        candidates,
+        min_frequency=10,
+        min_doc_frequency=10,
+        document_floors=floors,
+    )
+
+    assert [len(tiers[size]) for size in (64, 128, 256, 512)] == [64, 128, 256, 512]
+    assert min(row.doc_count for row in tiers[64]) >= 500
+    assert {row.token for row in tiers[64]} <= {row.token for row in tiers[128]}
+    assert {row.token for row in tiers[128]} <= {row.token for row in tiers[256]}
 
 
 def test_training_rows_require_split_document_and_fingerprints() -> None:
@@ -167,6 +247,37 @@ def test_context_builder_keeps_unmatched_rows_for_replay(tmp_path: Path) -> None
     assert sorted(len(row["proper_terms"]) for row in rows) == [0, 1]
 
 
+def test_un_thesaurus_parser_keeps_language_labels_and_scheme(tmp_path: Path) -> None:
+    termbase = tmp_path / "terms.ttl"
+    termbase.write_text(
+        ':1001 skos:inScheme :10 .\n'
+        ':1001 skos:prefLabel "MEDICINE"@en, "MEDICINA"@es,\n'
+        '    "Медицина"@ru, "医学"@zh .\n',
+        encoding="utf-8",
+    )
+
+    concepts = parse_un_thesaurus(termbase)
+
+    assert len(concepts) == 1
+    assert concepts[0].scheme == "10"
+    assert concepts[0].domain == "medical and public health"
+    assert concepts[0].labels["zh"] == "医学"
+
+
+@pytest.mark.parametrize(
+    ("alignment_id", "expected"),
+    [
+        ("A-55-1.xml#s123", "A-55-1.xml"),
+        ("A-55-1.xml:s123", "A-55-1.xml"),
+        ("A-55-1.xml.seg12", "A-55-1.xml"),
+    ],
+)
+def test_un_document_key_removes_sentence_anchor(
+    alignment_id: str, expected: str
+) -> None:
+    assert _document_key(alignment_id) == expected
+
+
 def test_build_sft_uses_real_context_and_deterministic_replay() -> None:
     contexts = [
         _context("term", "doc-a", "A central bank acts.", "El banco central actúa."),
@@ -180,6 +291,49 @@ def test_build_sft_uses_real_context_and_deterministic_replay() -> None:
     assert rows[0]["messages"][2]["content"] == "El banco central actúa."
     assert rows[0]["matched_new_tokens"] == ["central bank"]
     assert rows[1]["is_replay"] is True
+
+
+def test_scaled_sft_has_fixed_two_stages_and_coverage_first() -> None:
+    contexts = [
+        _context(
+            "term-a",
+            "doc-a",
+            "A central bank acts.",
+            "El banco central actúa.",
+        ),
+        _context(
+            "term-b",
+            "doc-b",
+            "A health system works.",
+            "El sistema de salud funciona.",
+        ),
+        _context("replay", "doc-c", "General text.", "Texto general."),
+        _context(
+            "validation",
+            "doc-v",
+            "A central bank reports.",
+            "El banco central informa.",
+            split="validation",
+        ),
+    ]
+
+    rows = build_scaled_sft(
+        contexts,
+        ["central bank", "health system"],
+        stage1_rows=2,
+        stage2_rows=1,
+        seed=17,
+    )
+
+    assert [row["stage"] for row in rows] == [
+        "contextual",
+        "contextual",
+        "general_replay",
+        "validation",
+    ]
+    assert {
+        token for row in rows[:2] for token in row["matched_new_tokens"]
+    } == {"central bank", "health system"}
 
 
 def test_attention_targets_exclude_vision_and_experts() -> None:
@@ -322,6 +476,54 @@ def test_masked_sft_example_supervises_only_assistant_tokens() -> None:
     }
 
 
+def test_masked_sft_example_accepts_transformers_batch_encoding_shape() -> None:
+    class FakeTokenizer:
+        def apply_chat_template(self, messages, **kwargs):
+            if len(messages) == 2:
+                return {"input_ids": [1, 2], "attention_mask": [1, 1]}
+            return {"input_ids": [1, 2, 3], "attention_mask": [1, 1, 1]}
+
+    row = {
+        "id": "row-batch-encoding",
+        "messages": [
+            {"role": "system", "content": "translate"},
+            {"role": "user", "content": "source"},
+            {"role": "assistant", "content": "target"},
+        ],
+    }
+
+    assert masked_sft_example(FakeTokenizer(), row, 8)["labels"] == [-100, -100, 3]
+
+
+def test_masked_sft_example_uses_offsets_when_generation_prefix_differs() -> None:
+    class FakeTokenizer:
+        def apply_chat_template(self, messages, **kwargs):
+            if kwargs["tokenize"] is False:
+                return "prefix ANSWER end"
+            if len(messages) == 2:
+                return [1, 9]
+            return [1, 2, 3]
+
+        def __call__(self, text, **kwargs):
+            assert text == "prefix ANSWER end"
+            assert kwargs["return_offsets_mapping"] is True
+            return {
+                "input_ids": [1, 2, 3],
+                "offset_mapping": [(0, 7), (7, 13), (13, 17)],
+            }
+
+    row = {
+        "id": "row-offset-fallback",
+        "messages": [
+            {"role": "system", "content": "translate"},
+            {"role": "user", "content": "source"},
+            {"role": "assistant", "content": "ANSWER"},
+        ],
+    }
+
+    assert masked_sft_example(FakeTokenizer(), row, 8)["labels"] == [-100, 2, 3]
+
+
 def test_model_matrix_pins_qwen_and_gemma4_revisions() -> None:
     config = Path("experiments/contextual_dora/models.json")
 
@@ -358,6 +560,73 @@ def test_sft_manifest_validation_checks_data_and_tier_hashes(tmp_path: Path) -> 
     sft.write_text('{"id":"changed"}\n', encoding="utf-8")
     with pytest.raises(ValueError, match="output hash mismatch"):
         validate_sft_manifest(manifest, sft_path=sft, tier_path=tier)
+
+
+def test_scaled_input_check_links_all_ignored_manifests(tmp_path: Path) -> None:
+    from experiments.contextual_dora.common import sha256_file
+
+    tier = tmp_path / "tier.jsonl"
+    sft = tmp_path / "sft.jsonl"
+    validation = tmp_path / "studies.json"
+    tier.write_text("{}\n" * 64, encoding="utf-8")
+    sft.write_text('{"id":"row"}\n', encoding="utf-8")
+    validation.write_text("[]\n", encoding="utf-8")
+    data_hash = "a" * 64
+    data_manifest = tmp_path / "data.json"
+    data_manifest.write_text(
+        json.dumps(
+            {
+                "output": {"sha256": data_hash},
+                "evaluation_overlap_count": 0,
+                "document_overlap": 0,
+            }
+        ),
+        encoding="utf-8",
+    )
+    sft_manifest = tmp_path / "sft-manifest.json"
+    sft_manifest.write_text(
+        json.dumps(
+            {
+                "input": {"sha256": data_hash},
+                "tier": {"sha256": sha256_file(tier)},
+                "output": {"sha256": sha256_file(sft)},
+                "evaluation_overlap_count": 0,
+                "stages": {
+                    "contextual": 302_774,
+                    "general_replay": 128_106,
+                    "validation": 4_500,
+                },
+                "validation_evaluation": {
+                    "config_sha256": sha256_file(validation)
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    tokenization = tmp_path / "tokenization.json"
+    tokenization.write_text(
+        json.dumps(
+            {
+                "passed": True,
+                "tier": {"sha256": sha256_file(tier)},
+                "sft": {"sha256": sha256_file(sft)},
+                "new_token_count": 64,
+                "new_tokens_observed_in_stage1": 64,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = check_scaled_inputs(
+        data_manifest_path=data_manifest,
+        tier_path=tier,
+        sft_path=sft,
+        sft_manifest_path=sft_manifest,
+        tokenization_preflight_path=tokenization,
+        validation_config_path=validation,
+    )
+
+    assert result["passed"] is True
 
 
 def test_pilot_plan_records_ignored_data_and_output_paths() -> None:

@@ -12,6 +12,7 @@ from experiments.contextual_dora.common import (
     Candidate,
     assert_training_rows,
     candidate_is_eligible,
+    count_literal,
     literal_pattern,
     normalize_text,
     rank_candidates,
@@ -37,11 +38,29 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-frequency", type=int, default=2)
     parser.add_argument("--min-doc-frequency", type=int, default=2)
     parser.add_argument(
+        "--tier-min-doc-frequency",
+        action="append",
+        default=[],
+        metavar="SIZE:COUNT",
+        help=(
+            "optional nested tier-specific document floors, for example 64:50; "
+            "unspecified tiers use --min-doc-frequency"
+        ),
+    )
+    parser.add_argument(
         "--evaluation-audit-only",
         action="store_true",
         help=(
             "permit benchmark rows without split/document_id, but make tiers "
             "ineligible for training"
+        ),
+    )
+    parser.add_argument(
+        "--annotations-only",
+        action="store_true",
+        help=(
+            "count candidate occurrences only through proper_terms annotations; "
+            "required for large term-matched context corpora"
         ),
     )
     return parser
@@ -143,6 +162,68 @@ def analyze_candidates(
     return rank_candidates(candidates)
 
 
+def analyze_annotated_candidates(
+    inventory: Mapping[str, tuple[int, ...]],
+    rows: Iterable[Mapping[str, Any]],
+) -> list[Candidate]:
+    """Count large corpora in O(annotations), rather than O(tokens * rows)."""
+    counts: dict[str, dict[str, Any]] = {
+        token: {
+            "source_count": 0,
+            "target_count": 0,
+            "documents": set(),
+        }
+        for token in inventory
+    }
+    normalized_inventory = {normalize_text(token): token for token in inventory}
+    for index, row in enumerate(rows):
+        source, target = source_target_from_row(row)
+        document_id = str(row.get("document_id") or row.get("id") or index)
+        annotated = {
+            normalize_text(str(value))
+            for term in row.get("proper_terms") or ()
+            if isinstance(term, Mapping)
+            for key in ("source", "target")
+            if (value := term.get(key))
+        }
+        for normalized_token in annotated:
+            token = normalized_inventory.get(normalized_token)
+            if token is None:
+                continue
+            source_hits = count_literal(source, token)
+            target_hits = count_literal(target, token)
+            if not source_hits and not target_hits:
+                raise ValueError(
+                    "proper_terms annotation does not occur in its contextual row"
+                )
+            stats = counts[token]
+            stats["source_count"] += source_hits
+            stats["target_count"] += target_hits
+            stats["documents"].add(document_id)
+    candidates = []
+    for token, old_ids in inventory.items():
+        stats = counts[token]
+        source_count = int(stats["source_count"])
+        target_count = int(stats["target_count"])
+        sides = []
+        if source_count:
+            sides.append("src")
+        if target_count:
+            sides.append("trans")
+        candidates.append(
+            Candidate(
+                token=token,
+                old_subtoken_ids=tuple(old_ids),
+                count=source_count + target_count,
+                doc_count=len(stats["documents"]),
+                sides=tuple(sides),
+                source_count=source_count,
+                target_count=target_count,
+            )
+        )
+    return rank_candidates(candidates)
+
+
 def _tier_summary(rows: list[Candidate]) -> dict[str, Any]:
     def distribution(values: list[int]) -> dict[str, float | int]:
         if not values:
@@ -170,6 +251,62 @@ def _tier_summary(rows: list[Candidate]) -> dict[str, Any]:
         ),
         "token_saving_distribution": distribution([row.token_saving for row in rows]),
     }
+
+
+def _tier_document_floors(
+    values: Iterable[str], *, default: int
+) -> dict[int, int]:
+    floors = {size: default for size in TIERS}
+    for value in values:
+        try:
+            raw_size, raw_count = value.split(":", 1)
+            size = int(raw_size)
+            count = int(raw_count)
+        except ValueError as exc:
+            raise ValueError(
+                f"invalid --tier-min-doc-frequency value {value!r}"
+            ) from exc
+        if size not in TIERS or count < default:
+            raise ValueError(
+                f"tier document floor must target {TIERS} and be >= {default}: {value!r}"
+            )
+        floors[size] = count
+    for smaller, larger in zip(TIERS, TIERS[1:], strict=False):
+        if floors[smaller] < floors[larger]:
+            raise ValueError("smaller tiers cannot have a lower document floor")
+    return floors
+
+
+def build_nested_tiers(
+    ranked: Iterable[Candidate],
+    *,
+    min_frequency: int,
+    min_doc_frequency: int,
+    document_floors: Mapping[int, int],
+) -> dict[int, list[Candidate]]:
+    base = [
+        row
+        for row in ranked
+        if candidate_is_eligible(
+            row,
+            min_frequency=min_frequency,
+            min_doc_frequency=min_doc_frequency,
+        )
+    ]
+    tiers = {}
+    selected: list[Candidate] = []
+    selected_tokens: set[str] = set()
+    for tier_size in TIERS:
+        pool = [
+            row
+            for row in base
+            if row.doc_count >= document_floors[tier_size]
+            and row.token not in selected_tokens
+        ]
+        selected.extend(pool[: max(tier_size - len(selected), 0)])
+        selected_tokens.update(row.token for row in selected)
+        tiers[tier_size] = list(selected[:tier_size])
+    return tiers
 
 
 def main() -> int:
@@ -205,7 +342,11 @@ def main() -> int:
         )
         inventory_source = f"{args.model}@{args.revision}"
 
-    ranked = analyze_candidates(inventory, contexts)
+    ranked = (
+        analyze_annotated_candidates(inventory, contexts)
+        if args.annotations_only
+        else analyze_candidates(inventory, contexts)
+    )
     eligible = [
         row
         for row in ranked
@@ -215,11 +356,24 @@ def main() -> int:
             min_doc_frequency=args.min_doc_frequency,
         )
     ]
+    try:
+        document_floors = _tier_document_floors(
+            args.tier_min_doc_frequency,
+            default=args.min_doc_frequency,
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    tiers = build_nested_tiers(
+        ranked,
+        min_frequency=args.min_frequency,
+        min_doc_frequency=args.min_doc_frequency,
+        document_floors=document_floors,
+    )
     args.output.mkdir(parents=True, exist_ok=True)
     write_jsonl(args.output / "all_candidates.jsonl", (row.to_dict() for row in ranked))
     tier_summaries = {}
     for tier_size in TIERS:
-        tier = eligible[:tier_size]
+        tier = tiers[tier_size]
         tier_path = args.output / f"tier-{tier_size}.jsonl"
         write_jsonl(tier_path, (row.to_dict() for row in tier))
         tier_summaries[str(tier_size)] = {
@@ -229,6 +383,7 @@ def main() -> int:
             "path": str(tier_path),
             "sha256": sha256_file(tier_path),
             "eligible_for_training": eligible_for_training,
+            "min_doc_frequency_filter": document_floors[tier_size],
         }
     summary = {
         "schema_version": 1,
@@ -241,10 +396,16 @@ def main() -> int:
         "score_formula": (
             "log1p(count) * (1 + token_saving) * sqrt(min(char_len, 12)) * side_bonus"
         ),
+        "counting_method": (
+            "proper_terms annotations" if args.annotations_only else "full context scan"
+        ),
         "rank_tiebreakers": ["doc_count", "count", "token_saving", "token"],
         "filters": {
             "min_frequency": args.min_frequency,
             "min_doc_frequency": args.min_doc_frequency,
+            "tier_min_doc_frequency": {
+                str(size): document_floors[size] for size in TIERS
+            },
             "char_length": [2, 32],
             "old_subtoken_count": [2, 16],
         },

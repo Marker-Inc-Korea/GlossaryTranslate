@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.metadata
 import math
 import os
 import platform
 import random
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +61,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--log-every", type=int, default=10)
     parser.add_argument("--max-train-examples", type=int)
+    parser.add_argument("--two-stage", action="store_true")
+    parser.add_argument("--max-stage1-examples", type=int)
+    parser.add_argument("--max-stage2-examples", type=int)
+    parser.add_argument("--max-validation-examples", type=int)
     return parser
 
 
@@ -71,9 +77,68 @@ def _version(name: str) -> str:
 
 def _chat_ids(tokenizer: Any, messages: list[dict[str, str]], **kwargs: Any) -> list[int]:
     try:
-        return tokenizer.apply_chat_template(messages, **kwargs, enable_thinking=False)
+        result = tokenizer.apply_chat_template(messages, **kwargs, enable_thinking=False)
     except TypeError:
-        return tokenizer.apply_chat_template(messages, **kwargs)
+        result = tokenizer.apply_chat_template(messages, **kwargs)
+    if isinstance(result, Mapping):
+        result = result["input_ids"]
+    if result and isinstance(result[0], list):
+        if len(result) != 1:
+            raise ValueError("batched chat-template output is not supported")
+        result = result[0]
+    return [int(value) for value in result]
+
+
+def _chat_text(tokenizer: Any, messages: list[dict[str, str]], **kwargs: Any) -> str:
+    try:
+        result = tokenizer.apply_chat_template(messages, **kwargs, enable_thinking=False)
+    except TypeError:
+        result = tokenizer.apply_chat_template(messages, **kwargs)
+    if not isinstance(result, str):
+        raise ValueError("chat template did not return rendered text")
+    return result
+
+
+def _assistant_labels_from_offsets(
+    tokenizer: Any,
+    messages: list[dict[str, str]],
+    full_ids: list[int],
+) -> list[int]:
+    rendered = _chat_text(
+        tokenizer,
+        messages,
+        tokenize=False,
+        add_generation_prompt=False,
+    )
+    assistant_text = str(messages[-1]["content"])
+    assistant_start = rendered.rfind(assistant_text)
+    if assistant_start < 0:
+        raise ValueError("assistant content is absent from rendered chat template")
+    encoded = tokenizer(
+        rendered,
+        add_special_tokens=False,
+        return_offsets_mapping=True,
+    )
+    encoded_ids = encoded["input_ids"]
+    if encoded_ids and isinstance(encoded_ids[0], list):
+        encoded_ids = encoded_ids[0]
+    encoded_ids = [int(value) for value in encoded_ids]
+    if encoded_ids != full_ids:
+        raise ValueError("rendered chat tokenization differs from apply_chat_template")
+    offsets = encoded["offset_mapping"]
+    if offsets and isinstance(offsets[0], list):
+        offsets = offsets[0]
+    first_assistant_token = next(
+        (
+            index
+            for index, (_start, end) in enumerate(offsets)
+            if int(end) > assistant_start
+        ),
+        None,
+    )
+    if first_assistant_token is None:
+        raise ValueError("assistant content produced no supervised token")
+    return [-100] * first_assistant_token + full_ids[first_assistant_token:]
 
 
 def masked_sft_example(tokenizer: Any, row: dict[str, Any], max_length: int) -> dict[str, Any]:
@@ -92,8 +157,10 @@ def masked_sft_example(tokenizer: Any, row: dict[str, Any], max_length: int) -> 
         tokenize=True,
         add_generation_prompt=False,
     )
-    if full_ids[: len(prefix_ids)] != prefix_ids:
-        raise ValueError(f"chat template prefix mismatch for {row.get('id')}")
+    if full_ids[: len(prefix_ids)] == prefix_ids:
+        labels = [-100] * len(prefix_ids) + full_ids[len(prefix_ids) :]
+    else:
+        labels = _assistant_labels_from_offsets(tokenizer, messages, full_ids)
     if len(full_ids) > max_length:
         raise ValueError(
             f"SFT row {row.get('id')} has {len(full_ids)} tokens over max_length={max_length}"
@@ -101,7 +168,7 @@ def masked_sft_example(tokenizer: Any, row: dict[str, Any], max_length: int) -> 
     return {
         "id": row.get("id"),
         "input_ids": full_ids,
-        "labels": [-100] * len(prefix_ids) + full_ids[len(prefix_ids) :],
+        "labels": labels,
     }
 
 
@@ -119,6 +186,22 @@ def _gradient_norm(parameters: list[Any]) -> float:
         if parameter.grad is not None:
             total += float(parameter.grad.detach().float().norm().cpu()) ** 2
     return math.sqrt(total)
+
+
+def _parameter_collection_sha256(parameters: list[Any], torch: Any) -> str:
+    digest = hashlib.sha256()
+    for parameter in parameters:
+        payload = (
+            parameter.detach()
+            .cpu()
+            .contiguous()
+            .view(torch.uint8)
+            .view(-1)
+            .numpy()
+            .tobytes()
+        )
+        digest.update(payload)
+    return digest.hexdigest()
 
 
 def _mean_loss(model: Any, examples: list[dict[str, Any]], torch: Any) -> float:
@@ -140,6 +223,116 @@ def _mean_loss(model: Any, examples: list[dict[str, Any]], torch: Any) -> float:
                 raise RuntimeError(f"non-finite validation loss at SFT row {example['id']}")
             losses.append(float(outputs.loss.detach().cpu()))
     return sum(losses) / len(losses)
+
+
+def _optimizer_scheduler(
+    torch: Any,
+    parameter_groups: list[dict[str, Any]],
+    *,
+    example_count: int,
+    gradient_accumulation: int,
+    warmup_ratio: float,
+    min_lr_ratio: float,
+) -> tuple[Any, Any, int]:
+    optimizer = torch.optim.AdamW(
+        parameter_groups,
+        betas=(0.9, 0.999),
+        eps=1e-8,
+        weight_decay=0.0,
+    )
+    optimizer_steps_total = math.ceil(example_count / gradient_accumulation)
+    warmup_steps = round(optimizer_steps_total * warmup_ratio)
+    scheduler = torch.optim.lr_scheduler.LambdaLR(
+        optimizer,
+        lambda step: _cosine_lambda(
+            step,
+            total=optimizer_steps_total,
+            warmup=warmup_steps,
+            minimum=min_lr_ratio,
+        ),
+    )
+    return optimizer, scheduler, optimizer_steps_total
+
+
+def _train_stage(
+    model: Any,
+    examples: list[dict[str, Any]],
+    *,
+    stage: str,
+    torch: Any,
+    optimizer: Any,
+    scheduler: Any,
+    trainable_parameters: list[Any],
+    gradient_accumulation: int,
+    log_every: int,
+    seed: int,
+    first_step_parameter_groups: dict[str, list[Any]] | None = None,
+    first_step_callback: Any | None = None,
+) -> dict[str, Any]:
+    if not examples:
+        raise ValueError(f"training stage {stage} has no examples")
+    model.train()
+    losses = []
+    optimizer_steps = 0
+    optimizer.zero_grad(set_to_none=True)
+    order = list(range(len(examples)))
+    random.Random(f"{seed}:{stage}").shuffle(order)
+    first_step_checks = None
+    for position, example_index in enumerate(order, 1):
+        example = examples[example_index]
+        device = model.get_input_embeddings().weight.device
+        input_ids = torch.tensor([example["input_ids"]], device=device)
+        labels = torch.tensor([example["labels"]], device=device)
+        attention_mask = torch.ones_like(input_ids)
+        outputs = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
+        loss = outputs.loss
+        if not torch.isfinite(loss):
+            raise RuntimeError(f"non-finite loss at SFT row {example['id']}")
+        losses.append(float(loss.detach().cpu()))
+        (loss / gradient_accumulation).backward()
+        should_step = position % gradient_accumulation == 0 or position == len(order)
+        if not should_step:
+            continue
+        if first_step_checks is None and first_step_parameter_groups is not None:
+            first_step_checks = {
+                f"{name}_gradient_norm": _gradient_norm(parameters)
+                for name, parameters in first_step_parameter_groups.items()
+            }
+            if any(value <= 0 for value in first_step_checks.values()):
+                raise RuntimeError(
+                    f"first-step gradient check failed for {stage}: {first_step_checks}"
+                )
+        torch.nn.utils.clip_grad_norm_(trainable_parameters, 1.0)
+        optimizer.step()
+        scheduler.step()
+        optimizer.zero_grad(set_to_none=True)
+        optimizer_steps += 1
+        if optimizer_steps == 1 and first_step_callback is not None:
+            callback_result = first_step_callback()
+            if first_step_checks is None:
+                first_step_checks = {}
+            first_step_checks.update(callback_result)
+        if optimizer_steps % log_every == 0:
+            recent = losses[-log_every * gradient_accumulation :]
+            dump_json_stdout(
+                {
+                    "event": "train",
+                    "stage": stage,
+                    "optimizer_steps": optimizer_steps,
+                    "examples": position,
+                    "recent_mean_loss": sum(recent) / len(recent),
+                    "gpu_peak_gib": torch.cuda.max_memory_allocated() / 1024**3,
+                }
+            )
+    return {
+        "stage": stage,
+        "examples": len(examples),
+        "optimizer_steps": optimizer_steps,
+        "initial_loss": losses[0],
+        "final_loss": losses[-1],
+        "mean_loss": sum(losses) / len(losses),
+        "first_step_checks": first_step_checks,
+    }
 
 
 def validate_sft_manifest(
@@ -252,20 +445,50 @@ def main() -> int:
     model.train()
 
     all_sft_rows = list(read_jsonl(args.sft))
-    train_rows = [row for row in all_sft_rows if row.get("split") == "train"]
     validation_rows = [row for row in all_sft_rows if row.get("split") == "validation"]
-    if args.max_train_examples is not None:
-        train_rows = train_rows[: args.max_train_examples]
-    examples = [masked_sft_example(tokenizer, row, args.max_length) for row in train_rows]
+    if args.max_validation_examples is not None:
+        validation_rows = validation_rows[: args.max_validation_examples]
+    if args.two_stage:
+        if args.max_train_examples is not None:
+            raise SystemExit("--max-train-examples cannot be combined with --two-stage")
+        stage1_rows = [
+            row
+            for row in all_sft_rows
+            if row.get("split") == "train" and row.get("stage") == "contextual"
+        ]
+        stage2_rows = [
+            row
+            for row in all_sft_rows
+            if row.get("split") == "train" and row.get("stage") == "general_replay"
+        ]
+        if args.max_stage1_examples is not None:
+            stage1_rows = stage1_rows[: args.max_stage1_examples]
+        if args.max_stage2_examples is not None:
+            stage2_rows = stage2_rows[: args.max_stage2_examples]
+    else:
+        if args.max_stage1_examples is not None or args.max_stage2_examples is not None:
+            raise SystemExit("stage-specific limits require --two-stage")
+        stage1_rows = [row for row in all_sft_rows if row.get("split") == "train"]
+        stage2_rows = []
+        if args.max_train_examples is not None:
+            stage1_rows = stage1_rows[: args.max_train_examples]
+    stage1_examples = [
+        masked_sft_example(tokenizer, row, args.max_length) for row in stage1_rows
+    ]
+    stage2_examples = [
+        masked_sft_example(tokenizer, row, args.max_length) for row in stage2_rows
+    ]
     validation_examples = [
         masked_sft_example(tokenizer, row, args.max_length) for row in validation_rows
     ]
-    if not examples:
-        raise SystemExit("no train SFT examples")
+    if not stage1_examples:
+        raise SystemExit("no stage-1 train SFT examples")
+    if args.two_stage and not stage2_examples:
+        raise SystemExit("no stage-2 general replay examples")
     new_id_set = set(new_ids)
     observed_new_ids = {
         token_id
-        for example in examples
+        for example in stage1_examples
         for token_id in example["input_ids"]
         if token_id in new_id_set
     }
@@ -284,93 +507,95 @@ def main() -> int:
             embedding_parameters.append(parameter)
         else:
             dora_parameters.append(parameter)
-    optimizer = torch.optim.AdamW(
+    stage1_optimizer, stage1_scheduler, stage1_steps_total = _optimizer_scheduler(
+        torch,
         [
             {"params": dora_parameters, "lr": args.dora_learning_rate},
             {"params": embedding_parameters, "lr": args.embedding_learning_rate},
         ],
-        betas=(0.9, 0.999),
-        eps=1e-8,
-        weight_decay=0.0,
-    )
-    optimizer_steps_total = math.ceil(len(examples) / args.gradient_accumulation)
-    warmup_steps = round(optimizer_steps_total * args.warmup_ratio)
-    scheduler = torch.optim.lr_scheduler.LambdaLR(
-        optimizer,
-        lambda step: _cosine_lambda(
-            step,
-            total=optimizer_steps_total,
-            warmup=warmup_steps,
-            minimum=args.min_lr_ratio,
-        ),
+        example_count=len(stage1_examples),
+        gradient_accumulation=args.gradient_accumulation,
+        warmup_ratio=args.warmup_ratio,
+        min_lr_ratio=args.min_lr_ratio,
     )
 
     validation_loss_before = _mean_loss(model, validation_examples, torch)
-    model.train()
-    losses = []
-    optimizer_steps = 0
-    optimizer.zero_grad(set_to_none=True)
-    order = list(range(len(examples)))
-    random.Random(args.seed).shuffle(order)
-    first_step_checks = None
-    for position, example_index in enumerate(order, 1):
-        example = examples[example_index]
-        device = model.get_input_embeddings().weight.device
-        input_ids = torch.tensor([example["input_ids"]], device=device)
-        labels = torch.tensor([example["labels"]], device=device)
-        attention_mask = torch.ones_like(input_ids)
-        outputs = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
-        loss = outputs.loss
-        if not torch.isfinite(loss):
-            raise RuntimeError(f"non-finite loss at SFT row {example['id']}")
-        losses.append(float(loss.detach().cpu()))
-        (loss / args.gradient_accumulation).backward()
-        should_step = position % args.gradient_accumulation == 0 or position == len(order)
-        if not should_step:
-            continue
-        if first_step_checks is None:
-            embedding_gradient_norm = _gradient_norm(embedding_parameters)
-            dora_gradient_norm = _gradient_norm(dora_parameters)
-            if embedding_gradient_norm <= 0 or dora_gradient_norm <= 0:
-                raise RuntimeError(
-                    "first-step gradient check failed: "
-                    f"embedding={embedding_gradient_norm}, dora={dora_gradient_norm}"
-                )
-            first_step_checks = {
-                "embedding_gradient_norm": embedding_gradient_norm,
-                "dora_gradient_norm": dora_gradient_norm,
-            }
-        torch.nn.utils.clip_grad_norm_(embedding_parameters + dora_parameters, 1.0)
-        optimizer.step()
-        scheduler.step()
-        optimizer.zero_grad(set_to_none=True)
-        optimizer_steps += 1
-        if optimizer_steps == 1:
-            after_first = embedding_prefix_sha256(base_input_weight, base_embedding_rows)
-            output_after_first = (
-                after_first
-                if initialization["tied"]
-                else embedding_prefix_sha256(base_output_weight, base_output_rows)
+
+    def verify_old_rows_after_first_step() -> dict[str, bool]:
+        after_first = embedding_prefix_sha256(base_input_weight, base_embedding_rows)
+        output_after_first = (
+            after_first
+            if initialization["tied"]
+            else embedding_prefix_sha256(base_output_weight, base_output_rows)
+        )
+        if (
+            after_first != old_embedding_hash_before
+            or output_after_first != old_output_hash_before
+        ):
+            raise RuntimeError(
+                "a pre-existing input/output embedding row changed after the first step"
             )
-            if (
-                after_first != old_embedding_hash_before
-                or output_after_first != old_output_hash_before
-            ):
-                raise RuntimeError(
-                    "a pre-existing input/output embedding row changed after the first step"
-                )
-            first_step_checks["old_input_output_embedding_rows_unchanged"] = True
-        if optimizer_steps % args.log_every == 0:
-            dump_json_stdout(
-                {
-                    "event": "train",
-                    "optimizer_steps": optimizer_steps,
-                    "examples": position,
-                    "recent_mean_loss": sum(losses[-args.log_every :])
-                    / len(losses[-args.log_every :]),
-                    "gpu_peak_gib": torch.cuda.max_memory_allocated() / 1024**3,
-                }
+        return {"old_input_output_embedding_rows_unchanged": True}
+
+    stage_metrics = [
+        _train_stage(
+            model,
+            stage1_examples,
+            stage="contextual",
+            torch=torch,
+            optimizer=stage1_optimizer,
+            scheduler=stage1_scheduler,
+            trainable_parameters=embedding_parameters + dora_parameters,
+            gradient_accumulation=args.gradient_accumulation,
+            log_every=args.log_every,
+            seed=args.seed,
+            first_step_parameter_groups={
+                "embedding": embedding_parameters,
+                "dora": dora_parameters,
+            },
+            first_step_callback=verify_old_rows_after_first_step,
+        )
+    ]
+    validation_loss_after_stage1 = _mean_loss(model, validation_examples, torch)
+
+    stage2_steps_total = 0
+    stage2_embedding_hash_before = None
+    stage2_embedding_hash_after = None
+    if stage2_examples:
+        stage2_embedding_hash_before = _parameter_collection_sha256(
+            embedding_parameters, torch
+        )
+        for parameter in embedding_parameters:
+            parameter.requires_grad_(False)
+            parameter.grad = None
+        stage2_optimizer, stage2_scheduler, stage2_steps_total = _optimizer_scheduler(
+            torch,
+            [{"params": dora_parameters, "lr": args.dora_learning_rate}],
+            example_count=len(stage2_examples),
+            gradient_accumulation=args.gradient_accumulation,
+            warmup_ratio=args.warmup_ratio,
+            min_lr_ratio=args.min_lr_ratio,
+        )
+        stage_metrics.append(
+            _train_stage(
+                model,
+                stage2_examples,
+                stage="general_replay",
+                torch=torch,
+                optimizer=stage2_optimizer,
+                scheduler=stage2_scheduler,
+                trainable_parameters=dora_parameters,
+                gradient_accumulation=args.gradient_accumulation,
+                log_every=args.log_every,
+                seed=args.seed,
+                first_step_parameter_groups={"dora": dora_parameters},
             )
+        )
+        stage2_embedding_hash_after = _parameter_collection_sha256(
+            embedding_parameters, torch
+        )
+        if stage2_embedding_hash_after != stage2_embedding_hash_before:
+            raise RuntimeError("new-token embeddings changed during DoRA-only replay")
 
     old_embedding_hash_after = embedding_prefix_sha256(
         base_input_weight, base_embedding_rows
@@ -390,15 +615,23 @@ def main() -> int:
     duration = time.time() - started
     metrics = {
         "epochs": 1,
-        "train_examples": len(examples),
-        "optimizer_steps": optimizer_steps,
-        "initial_loss": losses[0],
-        "final_loss": losses[-1],
-        "mean_loss": sum(losses) / len(losses),
+        "train_examples": len(stage1_examples) + len(stage2_examples),
+        "optimizer_steps": sum(row["optimizer_steps"] for row in stage_metrics),
+        "stages": stage_metrics,
+        "stage1_optimizer_steps_declared": stage1_steps_total,
+        "stage2_optimizer_steps_declared": stage2_steps_total,
+        "stage2_embedding_sha256_before": stage2_embedding_hash_before,
+        "stage2_embedding_sha256_after": stage2_embedding_hash_after,
+        "stage2_embedding_rows_unchanged": (
+            stage2_embedding_hash_before == stage2_embedding_hash_after
+            if stage2_examples
+            else None
+        ),
         "validation_examples": len(validation_examples),
         "validation_loss_before": validation_loss_before,
+        "validation_loss_after_stage1": validation_loss_after_stage1,
         "validation_loss_after": validation_loss_after,
-        "first_step_checks": first_step_checks,
+        "first_step_checks": stage_metrics[0]["first_step_checks"],
         "old_embedding_sha256_before": old_embedding_hash_before,
         "old_embedding_sha256_after": old_embedding_hash_after,
         "old_output_sha256_before": old_output_hash_before,
@@ -429,6 +662,13 @@ def main() -> int:
         },
         "training": {
             "epochs": 1,
+            "two_stage": args.two_stage,
+            "stage1_embedding_and_dora_examples": len(stage1_examples),
+            "stage2_dora_only_examples": len(stage2_examples),
+            "validation_examples": len(validation_examples),
+            "max_stage1_examples": args.max_stage1_examples,
+            "max_stage2_examples": args.max_stage2_examples,
+            "max_validation_examples": args.max_validation_examples,
             "max_length": args.max_length,
             "gradient_accumulation": args.gradient_accumulation,
             "optimizer": "AdamW",

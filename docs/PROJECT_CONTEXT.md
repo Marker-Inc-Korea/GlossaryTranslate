@@ -62,14 +62,25 @@ core. See `reports/tokenizer-embedding-qwen3-30b-a3b-pilot.md` and
 A separate successor pipeline is now staged under `experiments/contextual_dora/` for
 model-specific candidate tiers, sentence-context translation SFT, new-token embedding
 deltas, and language-attention q/k/v/o DoRA. It pins Qwen3-30B-A3B and the 30.7B dense
-Gemma 4 31B model. CPU preflight found enough leakage-free TICO-19 `dev` coverage for
-only a 64-token tier; no GPU job or model-quality result has been produced. See
-`reports/contextual-dora-preflight.md`.
+Gemma 4 31B model. The first TICO-only Qwen GPU run stopped at its predeclared
+initialization gate before training; the result is preserved in
+`reports/contextual-dora-qwen-tier64-initialization.md`.
+
+A separately declared scaled successor now uses 430,880 public UN translation rows,
+4,500 validation rows, and independent UN Thesaurus terms. Both model tokenizers have
+complete nested 64/128/256/512 tiers. The tier-64 SFT minimum is 71 contexts across 55
+documents per token, and CPU round-trip/sequence checks passed for both exact pilot
+inputs. No scaled GPU quality result is claimed yet. See
+`reports/contextual-dora-scaled-data-preflight.md`.
 
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
 - WMT25 Terminology tracks: IT and finance evaluation, CC BY-NC 4.0
+- UN Parallel Corpus v1.0: optional contextual training, public domain with UN
+  acknowledgement and disclaimer
+- UN Thesaurus: optional independent term candidates, non-commercial use with UN
+  acknowledgement
 - Public source text is downloaded from upstream and is not redistributed in the
   package or result-only release bundle.
 
@@ -97,8 +108,8 @@ only a 64-token tier; no GPU job or model-quality result has been produced. See
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Run the contextual embedding + DoRA 64-token Slurm pilot one model at a time; do
-   not expand tiers until the declared gates pass and more disjoint context exists.
+6. Run the scaled contextual embedding + DoRA 64-token Slurm pilot one model at a
+   time; do not expand tiers until the declared validation and fixed-test gates pass.
 
 ## Starting a new OMX session
 

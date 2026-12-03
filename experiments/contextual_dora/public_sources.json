@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "downloaded_on": "2026-12-03",
+  "sources": {
+    "un_parallel_corpus_v1_six_way": {
+      "official_page": "https://www.un.org/dgacm/en/content/uncorpus",
+      "download_page": "https://www.un.org/dgacm/en/content/uncorpus/download",
+      "base_url": "https://www.un.org/dgacm/sites/www.un.org.dgacm/files/files/UNCORPUS",
+      "files": [
+        {
+          "name": "UNv1.0.6way.tar.gz.00",
+          "sha256": "0c60541ad2b3ba98d55612d43498426f6e2af00fac8d002465ff16c8530e1503"
+        },
+        {
+          "name": "UNv1.0.6way.tar.gz.01",
+          "sha256": "86c3501ecf4536fa448f49177ae58ff7cfbae9120da893efee60b507be07fd34"
+        },
+        {
+          "name": "UNv1.0.6way.tar.gz.02",
+          "sha256": "908cbfd290c9ce2bde79ee9ac2e803c9d5ff501dd3406ba1dea165544b5dfc48"
+        },
+        {
+          "name": "UNv1.0.6way.tar.gz.03",
+          "sha256": "5eef0e280f361d208fe061eacd20af9a8502df8c4c89597b81c008d2e4e74b62"
+        }
+      ],
+      "license_and_terms": "Official records and parliamentary documents are public domain. The United Nations must be acknowledged and the corpus disclaimer retained; no other restriction is declared by the official source.",
+      "citation": "Ziemski, Junczys-Dowmunt, and Pouliquen (2016), The United Nations Parallel Corpus, LREC 2016",
+      "redistribution": "Raw and processed sentence text remains ignored and is not committed or published by this project."
+    },
+    "un_thesaurus_2026_10_15": {
+      "official_page": "https://research.un.org/en/thesaurus/downloads",
+      "record": "https://digitallibrary.un.org/record/4075456",
+      "url": "https://digitallibrary.un.org/record/4075456/files/2026_10_15_thesaurus-ttl.ttl.ttl",
+      "sha256": "b517b15f6c3b2595393af793d7d474a70cfbbcca2e9ee0056b9eb86ff7cca604",
+      "license_and_terms": "Free non-commercial use with United Nations acknowledgement. Questions about other reuse go to the UN Publications Board.",
+      "selected_schemes": {
+        "05": "economic development and development finance",
+        "08": "transport and communications",
+        "10": "health",
+        "18": "science and technology"
+      },
+      "redistribution": "The downloaded thesaurus and extracted term strings remain ignored and are not redistributed."
+    }
+  }
+}

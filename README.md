@@ -165,9 +165,12 @@ and [experiment instructions](experiments/tokenizer_embedding/README.md).
 
 A separate successor experiment now stages sentence-context translation SFT with
 selected new-token embeddings and self-attention q/k/v/o DoRA for pinned Qwen3-30B-A3B
-and Gemma 4 31B checkpoints. Only CPU candidate/data preflight is complete; no GPU
-quality result is claimed. See the
-[contextual DoRA preflight](reports/contextual-dora-preflight.md) and
+and Gemma 4 31B checkpoints. Its first TICO-only Qwen GPU run stopped before training
+at the declared initialization gate. A separate scaled-data preflight now provides
+430,880 public UN training rows, complete nested 64/128/256/512 tiers for both models,
+and model-specific CPU tokenizer/sequence validation. No scaled GPU quality result is
+claimed. See the
+[scaled contextual DoRA preflight](reports/contextual-dora-scaled-data-preflight.md) and
 [experiment instructions](experiments/contextual_dora/README.md).
 
 For production planning, see the

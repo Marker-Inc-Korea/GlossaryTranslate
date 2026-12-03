@@ -115,3 +115,87 @@ run artifacts but blocks tier expansion.
 Do not submit the 128/256/512 tiers until the 64-token run satisfies the stop and
 expansion rules in
 [`REFERENCE_METHOD_HANDOFF.md`](../tokenizer_embedding/REFERENCE_METHOD_HANDOFF.md).
+
+## Scaled public-data successor
+
+The first TICO-only Qwen run stopped at its pretraining initialization gate before any
+optimizer step. It is preserved in
+`reports/contextual-dora-qwen-tier64-initialization.md`. The separate scaled successor
+uses the official UN Parallel Corpus and UN Thesaurus, with the complete declaration
+in `scaled_pilot_plan.json` and source terms/hashes in `public_sources.json`.
+
+The prepared train target is 430,880 rows, matching the aggregate reference-method
+scale: 302,774 contextual rows followed by 128,106 general replay rows. A separate
+4,500-row validation set is selected from a larger document-disjoint pool. Raw text,
+term strings, tiers, SFT, predictions, and adapters remain ignored.
+
+After downloading and extracting the declared sources, build the context pool:
+
+```bash
+python -m experiments.contextual_dora.prepare_un_contexts \
+  --ids /tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.ids \
+  --en /tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.en \
+  --es /tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.es \
+  --ru /tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.ru \
+  --zh /tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.zh \
+  --termbase /tmp/un-thesaurus.ttl \
+  --evaluation-config experiments/tokenizer_embedding/studies.json \
+  --output data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl \
+  --manifest results/contextual-dora-scaled/data-manifests/unpc-v1-contexts.json
+```
+
+Build model-specific tiers from training annotations only, using the immutable model
+revision from `models.json`:
+
+```bash
+python -m experiments.contextual_dora.candidate_analysis \
+  --model Qwen/Qwen3-30B-A3B \
+  --revision ad44e777bcd18fa416d9da3bd8f70d33ebb85d39 \
+  --input data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl \
+  --annotations-only --min-frequency 10 --min-doc-frequency 10 \
+  --tier-min-doc-frequency 64:50 \
+  --tier-min-doc-frequency 128:30 \
+  --tier-min-doc-frequency 256:20 \
+  --tier-min-doc-frequency 512:10 \
+  --output results/contextual-dora-scaled/candidates/qwen3-30b-a3b
+```
+
+Then build the fixed two-stage SFT and validation studies:
+
+```bash
+python -m experiments.contextual_dora.build_scaled_sft \
+  --input data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl \
+  --tier results/contextual-dora-scaled/candidates/qwen3-30b-a3b/tier-64.jsonl \
+  --candidate-summary results/contextual-dora-scaled/candidates/qwen3-30b-a3b/candidate_summary.json \
+  --evaluation-config experiments/tokenizer_embedding/studies.json \
+  --output results/contextual-dora-scaled/sft/qwen3-30b-a3b/tier-64.jsonl \
+  --manifest results/contextual-dora-scaled/sft/qwen3-30b-a3b/tier-64.manifest.json \
+  --validation-eval-dir results/contextual-dora-scaled/sft/qwen3-30b-a3b/validation/studies \
+  --validation-config results/contextual-dora-scaled/sft/qwen3-30b-a3b/validation/studies.json
+```
+
+Repeat tier/SFT construction for Gemma with its own tokenizer and output directory.
+Before submission, tokenize the exact capped pilot locally and record its round-trip
+and sequence-length result (substitute the Gemma model/revision/paths for its run):
+
+```bash
+python -m experiments.contextual_dora.validate_scaled_inputs \
+  --model Qwen/Qwen3-30B-A3B \
+  --revision ad44e777bcd18fa416d9da3bd8f70d33ebb85d39 \
+  --tier results/contextual-dora-scaled/candidates/qwen3-30b-a3b/tier-64.jsonl \
+  --sft results/contextual-dora-scaled/sft/qwen3-30b-a3b/tier-64.jsonl \
+  --output results/contextual-dora-scaled/sft/qwen3-30b-a3b/tier-64.tokenization.json
+```
+
+After the generated manifests and exact run paths have been reviewed, committed, and
+pushed, submit one model at a time:
+
+```bash
+sbatch --export=ALL,PROJECT_DIR="$PWD",MODEL_KEY=qwen3-30b-a3b \
+  experiments/slurm/run_contextual_dora_scaled_pilot.sbatch
+```
+
+The scaled script evaluates initialization only on UN validation, performs the capped
+two-stage pilot, and opens the fixed TICO/WMT test only if posttraining validation
+passes. A failed gate preserves artifacts and stops the job; it must not be relaxed
+after seeing fixed-test predictions.

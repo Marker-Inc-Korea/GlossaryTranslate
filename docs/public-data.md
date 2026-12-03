@@ -26,3 +26,21 @@ and sampled row-alignment checks.
 
 The exact downloaded files used by the public report are pinned by SHA-256 in
 [`reports/public-source-files.sha256`](../reports/public-source-files.sha256).
+
+## Optional contextual-training sources
+
+The separate tokenizer/contextual-DoRA research experiment also uses the official UN
+Parallel Corpus v1.0 six-way subset and the United Nations Thesaurus. These sources
+are not part of the packaged benchmark and are not redistributed by this repository.
+
+| Resource | Use | Terms |
+|---|---|---|
+| UN Parallel Corpus v1.0 | Document-grouped English/Spanish/Russian/Chinese translation context | Official records are public domain; acknowledge the UN and retain the corpus disclaimer |
+| UN Thesaurus | Independent multilingual health, communications, finance, and science term candidates | Free non-commercial use with UN acknowledgement |
+
+Exact URLs, downloaded hashes, selected subject schemes, and redistribution boundaries
+are in
+[`experiments/contextual_dora/public_sources.json`](../experiments/contextual_dora/public_sources.json).
+These data terms are separate from the repository's Apache-2.0 code license. Do not
+publish the raw/processed text, extracted terms, adapters, or model weights as an
+Apache-2.0 project artifact.

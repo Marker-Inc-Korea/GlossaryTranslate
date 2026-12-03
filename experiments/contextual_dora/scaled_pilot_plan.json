@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "scope": "separate scaled 64-token validation of contextual embeddings plus q/k/v/o DoRA",
+  "predecessor": {
+    "report": "reports/contextual-dora-qwen-tier64-initialization.md",
+    "preservation": "The TICO-only initialization failure and all prior embedding-only artifacts remain unchanged."
+  },
+  "public_sources": "experiments/contextual_dora/public_sources.json",
+  "context_data": {
+    "processed": "data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl",
+    "manifest": "results/contextual-dora-scaled/data-manifests/unpc-v1-contexts.json",
+    "directions": ["en-es", "en-ru", "en-zh", "zh-en"],
+    "train_groups": 107720,
+    "train_rows": 430880,
+    "validation_pool_groups": 20000,
+    "validation_pool_rows": 80000,
+    "aligned_text_character_length": [20, 1400],
+    "document_disjoint": true,
+    "final_test_fingerprint_exclusion": true
+  },
+  "candidate_analysis": {
+    "tiers": [64, 128, 256, 512],
+    "score": "log1p(count) * (1 + token_saving) * sqrt(min(char_len, 12)) * side_bonus",
+    "min_frequency": 10,
+    "min_document_frequency": 10,
+    "tier_min_document_frequency": {
+      "64": 50,
+      "128": 30,
+      "256": 20,
+      "512": 10
+    },
+    "character_length": [2, 32],
+    "old_subtoken_count": [2, 16],
+    "counting": "training split proper_terms annotations only",
+    "templates": {
+      "candidates": "results/contextual-dora-scaled/candidates/{model_key}",
+      "tier": "results/contextual-dora-scaled/candidates/{model_key}/tier-64.jsonl"
+    }
+  },
+  "sft": {
+    "stage1_contextual_rows": 302774,
+    "stage2_general_replay_rows": 128106,
+    "validation_rows": 4500,
+    "assistant_only_loss": true,
+    "templates": {
+      "data": "results/contextual-dora-scaled/sft/{model_key}/tier-64.jsonl",
+      "manifest": "results/contextual-dora-scaled/sft/{model_key}/tier-64.manifest.json",
+      "validation_config": "results/contextual-dora-scaled/sft/{model_key}/validation/studies.json",
+      "cpu_tokenization_preflight": "results/contextual-dora-scaled/sft/{model_key}/tier-64.tokenization.json"
+    }
+  },
+  "pilot": {
+    "tier": 64,
+    "epochs_per_stage": 1,
+    "stage1_example_cap": 50000,
+    "stage2_example_cap": 10000,
+    "validation_loss_example_cap": 512,
+    "max_length": 2048,
+    "dora_rank": 16,
+    "dora_alpha": 32,
+    "dora_dropout": 0.05,
+    "dora_learning_rate": 0.00006,
+    "embedding_learning_rate": 0.00003,
+    "gradient_accumulation": 16,
+    "warmup_ratio": 0.03,
+    "min_lr_ratio": 0.15,
+    "seed": 17
+  },
+  "evaluation_protocol": {
+    "selection_boundary": "Token selection and thresholds use train data and a document-disjoint UN validation split only; fixed TICO/WMT test predictions are not used for tuning.",
+    "validation_variants": ["base", "expanded_init", "contextual_trained"],
+    "validation_modes": ["no_term", "proper"],
+    "initialization_diagnostic": {
+      "max_proper_term_success_drop_pp": 35.0,
+      "max_proper_chrf_drop": 10.0,
+      "purpose": "Reject catastrophic or degenerate initialization, while allowing the predeclared contextual recovery experiment to run."
+    },
+    "posttraining_gate": {
+      "max_proper_term_success_drop_from_base_pp": 10.0,
+      "max_proper_chrf_drop_from_base": 3.0,
+      "must_recover_term_success_over_expanded_init": true,
+      "must_recover_chrf_over_expanded_init": true
+    },
+    "fixed_test": {
+      "config": "experiments/tokenizer_embedding/studies.json",
+      "opened_only_after_validation_pass": true,
+      "variants": ["base", "expanded_init", "contextual_trained"],
+      "modes": ["no_term", "proper"]
+    }
+  },
+  "models": ["qwen3-30b-a3b", "gemma4-31b"],
+  "execution_order": "Run Qwen first. Run Gemma separately after Qwen input and safety checks complete; never share adapters or tokenizer tiers between models.",
+  "artifacts": {
+    "run_template": "results/contextual-dora-scaled/runs/{model_key}/{run_tag}",
+    "slurm_script": "experiments/slurm/run_contextual_dora_scaled_pilot.sbatch"
+  },
+  "stop_conditions": [
+    "fewer than 64 eligible model-specific candidates",
+    "any train/validation/fixed-test source fingerprint overlap",
+    "any tokenizer round-trip or mean-initialization failure",
+    "any trainable parameter outside new-token deltas and language q/k/v/o DoRA",
+    "any changed pre-existing input or output embedding row",
+    "catastrophic validation initialization regression",
+    "failure to recover over expanded_init and remain within the posttraining base limits"
+  ]
+}
