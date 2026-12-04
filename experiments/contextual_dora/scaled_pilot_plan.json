@@ -62,6 +62,7 @@
     "dora_learning_rate": 0.00006,
     "embedding_learning_rate": 0.00003,
     "gradient_accumulation": 16,
+    "slurm_time_limit": "7-00:00:00",
     "warmup_ratio": 0.03,
     "min_lr_ratio": 0.15,
     "seed": 17
