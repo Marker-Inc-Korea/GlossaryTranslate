@@ -5,9 +5,10 @@
 - Qwen3-30B-A3B completed training and validation under Slurm job `15933`.
 - The Qwen run passed tokenizer, initialization, trainable-scope, and embedding-row
   invariants, but failed the predeclared post-training validation quality gate.
-- The fixed TICO/WMT test set was therefore not opened.
-- Gemma 4 remains a separate model-specific run. It must use its own tokenizer tier,
-  adapter, and validation outputs; no Qwen artifact is shared.
+- Gemma 4 completed its separate base/expanded-initialization validation under Slurm
+  job `15947`, but failed the predeclared initialization diagnostic before training.
+- Neither model opened the fixed TICO/WMT test set. No Qwen tokenizer or adapter was
+  shared with Gemma.
 
 This report is an experiment record, not a claim that contextual token training is a
 release-ready improvement.
@@ -87,6 +88,55 @@ base and required recovery over `expanded_init`. The en→ru result violated bot
 requirements, so the gate failed and fixed-test evaluation did not run. Thresholds
 were not changed after observing the result.
 
+## Gemma 4 initialization diagnostic
+
+Gemma used its separately generated tier and SFT with the pinned model revision
+`google/gemma-4-31B-it@842da3794eaa0b77d5f08bae87a17459d91ff475`.
+Slurm job `15947` evaluated the same 800 document-disjoint UN validation records in
+both modes for `base` and `expanded_init` (1,600 generations total).
+
+| Direction | Variant | Term success | chrF | BLEU |
+|---|---|---:|---:|---:|
+| en→ru | base | 91.23% | 54.89 | 16.52 |
+| en→ru | expanded_init | 48.25% | 49.27 | 11.61 |
+| en→zh | base | 99.29% | 23.88 | 12.07 |
+| en→zh | expanded_init | 97.87% | 19.91 | 8.80 |
+| en→es | base | 99.19% | 55.85 | 19.63 |
+| en→es | expanded_init | 49.19% | 45.91 | 11.85 |
+| zh→en | base | 99.21% | 60.23 | 21.56 |
+| zh→en | expanded_init | 82.54% | 55.69 | 17.03 |
+
+The initialization diagnostic allowed at most a 35-point terminology-success drop
+and a 10-point chrF drop. The en→ru term result dropped 42.98 points and en→es
+dropped 50.00 points, so the job stopped before any optimizer step. The threshold
+was not relaxed and no `contextual_trained` or fixed-test prediction was generated.
+
+This failure is localized to strings replaced by selected new-token IDs rather than
+to a general generation crash. Every proper-prompt record whose matched-term count
+regressed contained at least one target term from the Gemma tier: 48 en→ru records,
+3 en→zh records, 60 en→es records, and 21 zh→en records. The raw outputs frequently
+render those terms as shortened fragments, while unrelated surrounding translation
+remains intelligible. This is consistent with a model-specific failure of an
+untrained mean-subtoken vector to preserve the full phrase behavior; it is not
+evidence of inadequate row count in the expanded contextual SFT, because training
+was deliberately never entered.
+
+Gemma reproducibility evidence:
+
+- Tier SHA-256:
+  `53590232331246e2c40e6be04291c4449b5a6b55b6d9170092a6bc7382488844`
+- SFT manifest SHA-256:
+  `ee5c8db91f0881bdf6e0f285e7456add599fecff171a2468550216303af9cad1`
+- Base evaluation SHA-256:
+  `50712c42e73b7344675000b0eacda1333f47ee2363a155647591132de397cbe2`
+- Expanded-initialization evaluation SHA-256:
+  `e39fe99dbef5adf34daba3060176e6e8e9c64d63b390fbb8c00ca5c87aa3e585`
+- Initialization diagnostic SHA-256:
+  `9cf507ddd485fcead723bc82bb891a9f2ce4ee0228609934f6afbea219fbc905`
+- Slurm state: `FAILED`, exit code `1:0`, elapsed `06:45:44`; the declared
+  initialization stop condition caused the non-zero exit after all base and
+  expanded-initialization validation predictions were written.
+
 ## Reproducibility evidence
 
 - Training run manifest SHA-256:
@@ -98,11 +148,14 @@ were not changed after observing the result.
 - Slurm state: `FAILED` with exit code `1:0`, intentionally caused by the failed
   quality gate after all validation predictions were written.
 
-## Interpretation and next model check
+## Interpretation
 
 The scaled data fixed the original lack-of-context problem enough to reduce held-out
 translation loss and improve chrF, but it did not make Qwen glossary adherence
-uniformly safe. The remaining failure is language-specific rather than a general
-training crash or embedding corruption. A separately gated Gemma 4 run is therefore
-useful to distinguish a Qwen-specific interaction from a method-wide failure. Its
-result must be appended here before a final conclusion is made.
+uniformly safe. Gemma then exposed an earlier model-specific failure: mean-subtoken
+initialization of the selected tier was already too destructive to pass the declared
+pretraining diagnostic. Together, the results show that increasing public contextual
+data from the toy scale to 430,880 rows was necessary but not sufficient. The next
+experiment must change the token-selection or initialization design under a newly
+declared validation protocol; it must not reuse the fixed test set or retroactively
+weaken either failed gate.
