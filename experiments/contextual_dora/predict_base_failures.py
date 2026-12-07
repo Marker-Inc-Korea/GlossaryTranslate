@@ -33,6 +33,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--cache-dir", type=Path)
     parser.add_argument("--max-new-tokens", type=int, default=512)
     parser.add_argument("--max-context-tokens", type=int, default=32768)
+    parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--seed", type=int, default=17)
     return parser
 
@@ -50,6 +51,20 @@ def _apply_chat_template(tokenizer: Any, messages: list[dict[str, str]]) -> str:
         return tokenizer.apply_chat_template(messages, **kwargs, enable_thinking=False)
     except TypeError:
         return tokenizer.apply_chat_template(messages, **kwargs)
+
+
+def fixed_batches(rows: list[Any], batch_size: int) -> list[list[Any]]:
+    """Keep batch membership stable so an interrupted run resumes deterministically."""
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+    return [rows[start : start + batch_size] for start in range(0, len(rows), batch_size)]
+
+
+def completion_length(token_ids: Any, eos_token_id: int | None) -> int:
+    values = [int(value) for value in token_ids.tolist()]
+    if eos_token_id is not None and eos_token_id in values:
+        return values.index(eos_token_id) + 1
+    return len(values)
 
 
 def main() -> int:
@@ -88,24 +103,36 @@ def main() -> int:
     started_at = time.time()
     args.output.parent.mkdir(parents=True, exist_ok=True)
 
-    for index, row in enumerate(rows, 1):
-        row_id = str(row["id"])
-        if row_id in completed:
+    processed = len(completed)
+    for batch in fixed_batches(rows, args.batch_size):
+        pending_ids = {str(row["id"]) for row in batch} - completed
+        if not pending_ids:
             continue
-        messages = builder.build(
-            str(row["source"]),
-            (),
-            PromptConfig(
-                source_language=str(row["source_lang"]),
-                target_language=str(row["target_lang"]),
-                domain=str(row.get("domain") or "United Nations and public policy"),
-            ),
+        prompts = []
+        for row in batch:
+            messages = builder.build(
+                str(row["source"]),
+                (),
+                PromptConfig(
+                    source_language=str(row["source_lang"]),
+                    target_language=str(row["target_lang"]),
+                    domain=str(
+                        row.get("domain") or "United Nations and public policy"
+                    ),
+                ),
+            )
+            prompts.append(_apply_chat_template(tokenizer, messages))
+        encoded = tokenizer(
+            prompts,
+            return_tensors="pt",
+            add_special_tokens=False,
+            padding=True,
         )
-        prompt = _apply_chat_template(tokenizer, messages)
-        encoded = tokenizer(prompt, return_tensors="pt", add_special_tokens=False)
-        input_tokens = int(encoded["input_ids"].shape[1])
-        if input_tokens + args.max_new_tokens > args.max_context_tokens:
-            raise RuntimeError(f"{row_id} exceeds the declared context limit")
+        input_tokens = [int(value) for value in encoded["attention_mask"].sum(dim=1)]
+        for row, token_count in zip(batch, input_tokens, strict=True):
+            if token_count + args.max_new_tokens > args.max_context_tokens:
+                raise RuntimeError(f'{row["id"]} exceeds the declared context limit')
+        padded_input_tokens = int(encoded["input_ids"].shape[1])
         encoded = {name: tensor.to(device) for name, tensor in encoded.items()}
         torch.cuda.synchronize()
         generated_at = time.perf_counter()
@@ -118,33 +145,46 @@ def main() -> int:
                 eos_token_id=tokenizer.eos_token_id,
             )
         torch.cuda.synchronize()
-        completion_ids = generated[0, input_tokens:]
-        append_jsonl(
-            args.output,
-            {
-                "id": row_id,
-                "document_id": row["document_id"],
-                "source_lang": row["source_lang"],
-                "target_lang": row["target_lang"],
-                "source": row["source"],
-                "reference": row["reference"],
-                "prediction": tokenizer.decode(
-                    completion_ids, skip_special_tokens=True
-                ).strip(),
-                "proper_terms": row["proper_terms"],
-                "mode": "no_term",
-                "variant": "base",
-                "model": spec["model_id"],
-                "model_revision": spec["revision"],
-                "prompt_tokens": input_tokens,
-                "completion_tokens": int(completion_ids.shape[0]),
-                "elapsed_seconds": time.perf_counter() - generated_at,
-            },
-        )
-        if index % 100 == 0 or index == len(rows):
+        batch_elapsed = time.perf_counter() - generated_at
+        for batch_index, (row, token_count) in enumerate(
+            zip(batch, input_tokens, strict=True)
+        ):
+            row_id = str(row["id"])
+            if row_id not in pending_ids:
+                continue
+            completion_ids = generated[batch_index, padded_input_tokens:]
+            append_jsonl(
+                args.output,
+                {
+                    "id": row_id,
+                    "document_id": row["document_id"],
+                    "source_lang": row["source_lang"],
+                    "target_lang": row["target_lang"],
+                    "source": row["source"],
+                    "reference": row["reference"],
+                    "prediction": tokenizer.decode(
+                        completion_ids, skip_special_tokens=True
+                    ).strip(),
+                    "proper_terms": row["proper_terms"],
+                    "mode": "no_term",
+                    "variant": "base",
+                    "model": spec["model_id"],
+                    "model_revision": spec["revision"],
+                    "prompt_tokens": token_count,
+                    "completion_tokens": completion_length(
+                        completion_ids, tokenizer.eos_token_id
+                    ),
+                    "batch_size": len(batch),
+                    "elapsed_seconds": batch_elapsed / len(batch),
+                    "batch_elapsed_seconds": batch_elapsed,
+                },
+            )
+            completed.add(row_id)
+            processed += 1
+        if processed % 100 < len(pending_ids) or processed == len(rows):
             print(
                 json.dumps(
-                    {"event": "progress", "row": index, "total": len(rows)},
+                    {"event": "progress", "row": processed, "total": len(rows)},
                     ensure_ascii=False,
                 ),
                 flush=True,
@@ -170,6 +210,7 @@ def main() -> int:
                 "do_sample": False,
                 "max_new_tokens": args.max_new_tokens,
                 "max_context_tokens": args.max_context_tokens,
+                "batch_size": args.batch_size,
                 "seed": args.seed,
                 "mode": "no_term",
             },

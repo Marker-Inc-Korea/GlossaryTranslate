@@ -48,6 +48,7 @@ assert manifest["plan"]["sha256"] == plan_hash
 assert manifest["output"]["sha256"] == predictions_hash
 assert manifest["decoding"]["mode"] == "no_term"
 assert manifest["decoding"]["do_sample"] is False
+assert manifest["decoding"]["batch_size"] == 4
 print("FAILURE_MINING_V2_PREDICTIONS_PASS", manifest["rows"])
 PY
 

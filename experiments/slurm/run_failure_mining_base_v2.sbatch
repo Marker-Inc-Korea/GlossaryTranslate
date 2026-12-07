@@ -98,6 +98,7 @@ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
   --cache-dir "$HUGGINGFACE_HUB_CACHE" \
   --max-new-tokens 512 \
   --max-context-tokens 32768 \
+  --batch-size 4 \
   --seed 17
 
 echo "FAILURE_MINING_V2_BASE_PREDICTIONS=PASS MODEL_KEY=$MODEL_KEY"

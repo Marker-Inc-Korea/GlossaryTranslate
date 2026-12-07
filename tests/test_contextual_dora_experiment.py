@@ -39,6 +39,10 @@ from experiments.contextual_dora.modeling import (
     token_training_config,
     trainable_parameter_manifest,
 )
+from experiments.contextual_dora.predict_base_failures import (
+    completion_length,
+    fixed_batches,
+)
 from experiments.contextual_dora.prepare_contexts import (
     _split_for,
     prepare_tico19_contexts,
@@ -275,6 +279,22 @@ def test_failure_selection_v2_requires_five_documents_and_forty_percent() -> Non
         )
     ]
     assert selected[0]["document_failure_rate"] == pytest.approx(0.4)
+
+
+def test_failure_prediction_batches_stay_fixed_for_resume() -> None:
+    rows = list(range(10))
+
+    assert fixed_batches(rows, 4) == [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]]
+    assert completion_length(_FakeTokenIds([10, 11, 2, 2]), 2) == 3
+    assert completion_length(_FakeTokenIds([10, 11]), 2) == 2
+
+
+class _FakeTokenIds:
+    def __init__(self, values: list[int]) -> None:
+        self._values = values
+
+    def tolist(self) -> list[int]:
+        return list(self._values)
 
 
 def test_selected_context_split_excludes_mining_documents() -> None:

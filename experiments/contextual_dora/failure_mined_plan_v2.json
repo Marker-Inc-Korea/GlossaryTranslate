@@ -56,6 +56,8 @@
     "deterministic": true,
     "max_new_tokens": 512,
     "max_context_tokens": 32768,
+    "batch_size": 4,
+    "batch_assignment": "fixed contiguous input order; completed rows do not change resume-time batch membership",
     "seed": 17,
     "gpu_execution": "Slurm only",
     "minimum_total_gpu_memory_gib": 90,
