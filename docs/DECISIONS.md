@@ -272,3 +272,43 @@ model's selected set for the other.
 **Evidence:** `reports/contextual-dora-failure-mined-v2.md` and
 `experiments/contextual_dora/failure_mining_result_v2.json`. Raw terms, predictions,
 and sentence text remain ignored.
+
+## 17. Expand contexts without changing the frozen hard-term sets
+
+**Date:** 2026-12-08
+
+**Decision:** Keep the Qwen 69-pair and Gemma 55-pair failure-mined v2 selections
+immutable. Expand only their contextual evidence by scanning all 11,365,709 aligned
+rows in the already declared UN Parallel Corpus six-way release and by adding the
+separately licensed Wikimedia Content Translation dump dated 2026-12-04. Do not run
+new difficulty inference, add frequency-selected terms, or share one model's term set
+with the other.
+
+**Reason:** The original context builder deliberately sampled 127,720 aligned UN rows
+to reproduce the reference method's aggregate scale. That sample was adequate for the
+earlier frequency-selected experiment but discarded many valid occurrences of the
+now-frozen hard pairs. Scanning the unused alignments fixes context scarcity without
+changing which semantic terms were judged difficult. Wikimedia supplies the required
+independent document-grouped source rather than treating more rows from the same UN
+release as the only remedy.
+
+**Data boundary:** Continue to exclude every v2 failure-mining document and every
+fixed TICO/WMT source fingerprint. Require the selected source surface and expected
+target surface in each row, keep only 20--1,400 character aligned texts, remove exact
+bilingual duplicates per model, and split whole documents with the unchanged
+`failure-selected-data-v2` 80/10/10 rule. Wikimedia rows with an empty side or
+identical cross-language source and target are ineligible.
+
+**Licensing and preservation:** UN text remains subject to UN acknowledgement and its
+corpus disclaimer. Wikimedia text is CC BY-SA 4.0 and remains separate from the
+Apache-2.0 code license. Raw dumps, selected terms, expanded rows, adapters, and model
+weights remain ignored. Preserve every previous failure-mining artifact and write the
+expanded data under `results/contextual-dora-failure-mined-v2-expanded/`.
+
+**Execution gate:** The 25,000-train-row and 32-train-ready-pair gate is unchanged.
+Commit the aggregate data result and the exact next training paths before any Slurm
+GPU submission.
+
+**Evidence:** `reports/contextual-dora-failure-mined-data-expansion.md` and
+`experiments/contextual_dora/failure_mined_contextual_input_result.json`. Both model
+inputs pass the data and CPU tokenization gates; raw terms and text remain ignored.

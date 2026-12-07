@@ -208,6 +208,52 @@ train-ready pairs. No tokenizer or DoRA training was submitted. Add a separately
 licensed, document-grouped public parallel source for these already selected pairs
 before rerunning the gate. See `reports/contextual-dora-failure-mined-v2.md`.
 
+### Frozen-pair context expansion
+
+The data-only successor keeps those 69 Qwen and 55 Gemma pairs unchanged. It scans
+all alignments in the declared UN six-way release instead of only the original
+127,720-row deterministic sample, and adds article-grouped Wikimedia Content
+Translation records from the pinned 2026-12-04 CC BY-SA 4.0 dump. The builder checks
+every input hash before reading data, excludes the original mining documents and fixed
+evaluation fingerprints, requires the expected target in the reference, deduplicates
+exact bilingual rows, and writes a new result root:
+
+```bash
+python -m experiments.contextual_dora.expand_failure_contexts \
+  --plan experiments/contextual_dora/failure_mined_data_expansion_plan.json
+```
+
+Raw terms and texts remain ignored. The exact URLs, local input templates, hashes,
+quality filters, split seed, output paths, and unchanged sufficiency gate are recorded
+in `failure_mined_data_expansion_plan.json`. Do not submit tokenizer or DoRA training
+until both model manifests pass that gate and the next run declaration is committed.
+
+The completed expansion passes for both models: Qwen has 590,375 train rows and all
+69 frozen pairs train-ready; Gemma has 461,172 train rows and all 55 pairs train-ready.
+Independent streaming validation reports zero document, mining, fixed-evaluation, and
+exact bilingual duplicate overlap. The model-specific 64-token tiers and exact
+302,774 contextual + 128,106 replay SFT inputs also pass CPU tokenizer/length checks.
+Aggregate hashes and counts are in `failure_mined_contextual_input_result.json`; the
+declared GPU protocol is in `failure_mined_contextual_pilot_plan.json`.
+
+The ignored data inputs are independently checked with:
+
+```bash
+python -m experiments.contextual_dora.validate_failure_data \
+  --manifest results/contextual-dora-failure-mined-v2-expanded/data/$MODEL_KEY/manifest.json \
+  --selected-pairs results/contextual-dora-failure-mined-v2/mining/$MODEL_KEY/selected_pairs.jsonl \
+  --mining-documents results/contextual-dora-failure-mined-v2/mining/documents.txt \
+  --evaluation-config experiments/tokenizer_embedding/studies.json \
+  --output results/contextual-dora-failure-mined-v2-expanded/data/$MODEL_KEY/preflight.json
+```
+
+Submit only from a clean committed tree and only through Slurm:
+
+```bash
+sbatch --export=ALL,PROJECT_DIR="$PWD",MODEL_KEY=qwen3-30b-a3b \
+  experiments/slurm/run_contextual_dora_failure_mined.sbatch
+```
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any

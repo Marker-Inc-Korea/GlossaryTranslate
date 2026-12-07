@@ -99,9 +99,15 @@ Gemma 4 31B를 비교합니다. 기존 빈도 기반 tier-64에서는 Qwen이 2�
 단계는 각 모델의 용어별 기본 번역을 별도로 측정하여, 최소 5개 문서 중 40% 이상에서
 정답 기대어를 누락한 용어만 어려운 용어로 선정합니다. 이 단계에서 Qwen 69쌍,
 Gemma 55쌍이 선정됐지만, 두 모델 모두 사전 선언한 학습 문맥 25,000건 기준에
-미달하여 후속 학습은 제출하지 않았습니다. 자세한 결과와 절차는
+미달하여 해당 입력으로는 후속 학습을 제출하지 않았습니다. 이후 의미 용어쌍은
+그대로 동결하고 전체 UN 정렬 데이터와 문서 단위 Wikimedia 번역 문맥만 추가했습니다.
+그 결과 Qwen 학습 590,375건·69쌍 전체, Gemma 학습 461,172건·55쌍 전체가 데이터
+기준을 통과했습니다. 모델별 64-token SFT와 CPU 토크나이저 검사도 통과했으며,
+기본 모델 실패 기준을 벗어난 용어로 큰 tier를 억지로 채우지 않았습니다. 자세한
+결과와 절차는
 [스케일 실험 보고서](reports/contextual-dora-scaled-tier64.md)와
 [실패 기반 용어 선정 보고서](reports/contextual-dora-failure-mined-v2.md),
+[데이터 확장·입력 보고서](reports/contextual-dora-failure-mined-data-expansion.md),
 [문맥형 DoRA 실험 절차](experiments/contextual_dora/README.md)를 참고하십시오.
 
 ## 운영 원칙

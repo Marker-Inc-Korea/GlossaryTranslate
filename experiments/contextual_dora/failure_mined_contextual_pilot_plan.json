@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "scope": "64-token contextual embedding plus q/k/v/o DoRA validation for frozen model-specific base-failure terms",
+  "predecessor": {
+    "selection_plan": "experiments/contextual_dora/failure_mined_plan_v2.json",
+    "selection_result": "experiments/contextual_dora/failure_mining_result_v2.json",
+    "failed_data_report": "reports/contextual-dora-failure-mined-v2.md",
+    "expansion_plan": "experiments/contextual_dora/failure_mined_data_expansion_plan.json",
+    "preservation": "All embedding-only, frequency-selected, and original failure-mined artifacts remain unchanged."
+  },
+  "data": {
+    "root": "results/contextual-dora-failure-mined-v2-expanded/data/{model_key}",
+    "manifest": "results/contextual-dora-failure-mined-v2-expanded/data/{model_key}/manifest.json",
+    "preflight": "results/contextual-dora-failure-mined-v2-expanded/data/{model_key}/preflight.json",
+    "sources": [
+      "United Nations Parallel Corpus v1.0 full six-way alignments",
+      "Wikimedia Content Translation 2026-12-04"
+    ],
+    "selection_boundary": "Only the already frozen Qwen 69-pair and Gemma 55-pair base-failure sets are eligible; context frequency never adds semantic terms.",
+    "split": "document SHA-256 80/10/10 with seed failure-selected-data-v2",
+    "fixed_evaluation_overlap": 0,
+    "failure_mining_document_overlap": 0
+  },
+  "candidate_analysis": {
+    "model_specific": true,
+    "tiers": [64, 128, 256, 512],
+    "first_training_tier": 64,
+    "score": "log1p(count) * (1 + token_saving) * sqrt(min(char_len, 12)) * side_bonus",
+    "min_frequency": 10,
+    "min_document_frequency": 10,
+    "tier_min_document_frequency": {
+      "64": 50,
+      "128": 30,
+      "256": 20,
+      "512": 10
+    },
+    "character_length": [2, 32],
+    "old_subtoken_count": [2, 16],
+    "counting": "training-split annotations from frozen semantic pairs only",
+    "root": "results/contextual-dora-failure-mined-v2-expanded/candidates/{model_key}"
+  },
+  "sft": {
+    "stage1_contextual_rows": 302774,
+    "stage2_general_replay_rows": 128106,
+    "validation_rows": 4500,
+    "stage1_source": "tier-bearing rows from the expanded frozen-pair training split, deterministically coverage-first",
+    "stage2_source": "general UN replay with no tier token, restricted to expanded-training documents",
+    "assistant_only_loss": true,
+    "root": "results/contextual-dora-failure-mined-v2-expanded/sft/{model_key}",
+    "manifest": "results/contextual-dora-failure-mined-v2-expanded/sft/{model_key}/tier-64.manifest.json",
+    "cpu_tokenization_preflight": "results/contextual-dora-failure-mined-v2-expanded/sft/{model_key}/tier-64.tokenization.json"
+  },
+  "training": {
+    "models": ["qwen3-30b-a3b", "gemma4-31b"],
+    "execution_order": "Qwen first; Gemma is a separate job after Qwen input and runtime safety checks, with no tokenizer or adapter sharing.",
+    "epochs_per_stage": 1,
+    "stage1_example_cap": 50000,
+    "stage2_example_cap": 10000,
+    "validation_loss_example_cap": 512,
+    "max_length": 2048,
+    "dora_targets": ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.o_proj"],
+    "dora_rank": 16,
+    "dora_alpha": 32,
+    "dora_dropout": 0.05,
+    "dora_learning_rate": 0.00006,
+    "embedding_learning_rate": 0.00003,
+    "gradient_accumulation": 16,
+    "warmup_ratio": 0.03,
+    "min_lr_ratio": 0.15,
+    "seed": 17,
+    "slurm_script": "experiments/slurm/run_contextual_dora_failure_mined.sbatch",
+    "slurm_time_limit": "7-00:00:00",
+    "minimum_gpu_memory_mib": 90000
+  },
+  "evaluation": {
+    "variants": ["base", "expanded_init", "contextual_trained"],
+    "modes": ["no_term", "proper"],
+    "validation": "document-disjoint expanded validation rows, 100 per available direction",
+    "heldout": "expanded test rows opened only after validation passes",
+    "fixed_test": "experiments/tokenizer_embedding/studies.json opened only after validation passes",
+    "initialization_diagnostic": {
+      "max_proper_term_success_drop_pp": 35.0,
+      "max_proper_chrf_drop": 10.0
+    },
+    "posttraining_gate": {
+      "max_proper_term_success_drop_from_base_pp": 10.0,
+      "max_proper_chrf_drop_from_base": 3.0,
+      "must_recover_term_success_over_expanded_init": true,
+      "must_recover_chrf_over_expanded_init": true
+    }
+  },
+  "automatic_checks": [
+    "all declared input and output SHA-256 hashes",
+    "train/validation/test document disjointness",
+    "failure-mining and fixed-evaluation exclusion",
+    "exact bilingual deduplication",
+    "selected source and expected target occurrence",
+    "tokenizer round-trip and sentence-context matching",
+    "mean-subtoken initialization",
+    "trainable scope limited to new-token deltas and language self-attention q/k/v/o DoRA",
+    "non-zero first-step embedding and DoRA gradients",
+    "all pre-existing input/output embedding rows unchanged",
+    "new-token embeddings unchanged in stage 2"
+  ],
+  "stop_conditions": [
+    "either model data manifest or independent preflight does not pass",
+    "fewer than 64 eligible model-specific tokenizer candidates",
+    "fewer than 302774 tier-bearing stage-1 rows and insufficient safe replay to fill the stage",
+    "fewer than 128106 document-safe general replay rows",
+    "any CPU tokenizer or sequence-length preflight failure",
+    "any initialization, trainable-scope, gradient, or embedding-immutability failure",
+    "pretraining initialization diagnostic failure",
+    "posttraining validation gate failure before held-out or fixed-test evaluation"
+  ]
+}

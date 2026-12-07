@@ -1,0 +1,337 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-08",
+  "selection": "frozen model-specific base/no-term failure-mined v2 pairs only",
+  "semantic_backfill": false,
+  "data_sources": [
+    "United Nations Parallel Corpus v1.0 full six-way alignments",
+    "Wikimedia Content Translation 2026-12-04"
+  ],
+  "models": {
+    "qwen3-30b-a3b": {
+      "data": {
+        "rows": {
+          "train": 590375,
+          "test": 104621,
+          "validation": 72749
+        },
+        "documents": {
+          "train": 13874,
+          "validation": 1748,
+          "test": 1743
+        },
+        "source_rows": {
+          "train": {
+            "unpc-v1-full-six-way": 584242,
+            "wikimedia-contenttranslation-20261204": 6133
+          },
+          "validation": {
+            "unpc-v1-full-six-way": 71916,
+            "wikimedia-contenttranslation-20261204": 833
+          },
+          "test": {
+            "unpc-v1-full-six-way": 103817,
+            "wikimedia-contenttranslation-20261204": 804
+          }
+        },
+        "direction_rows": {
+          "train": {
+            "English->Russian": 101806,
+            "English->Simplified Chinese": 125475,
+            "English->Spanish": 188239,
+            "Simplified Chinese->English": 174855
+          },
+          "validation": {
+            "English->Russian": 13223,
+            "English->Simplified Chinese": 15282,
+            "English->Spanish": 22181,
+            "Simplified Chinese->English": 22063
+          },
+          "test": {
+            "English->Russian": 16936,
+            "English->Simplified Chinese": 23968,
+            "English->Spanish": 34170,
+            "Simplified Chinese->English": 29547
+          }
+        },
+        "term_annotations": {
+          "train": 606250,
+          "validation": 74721,
+          "test": 108029
+        },
+        "mean_term_annotations_per_row": {
+          "train": 1.026889688757146,
+          "validation": 1.0271069018130834,
+          "test": 1.032574722092123
+        },
+        "selected_pairs": 69,
+        "train_ready_pairs": 69,
+        "data_sufficiency": "PASS",
+        "document_overlap_count": 0,
+        "fixed_evaluation_overlap_count": 0,
+        "mining_document_overlap_count": 0,
+        "exact_bilingual_duplicate_count": 0,
+        "manifest_sha256": "254f1c741dcc8e9db0150e86a8327e121d79645a870fe989e628912a8e52619d",
+        "preflight_sha256": "435dc0d28bfcdc6ad0d7ccc987d2868b0a88518684b52ca3d33e659eec2c5083"
+      },
+      "candidates": {
+        "inventory_count": 231,
+        "eligible_count": 171,
+        "tier_counts": {
+          "64": 64,
+          "128": 128,
+          "256": 158,
+          "512": 171
+        },
+        "tier_complete": {
+          "64": true,
+          "128": true,
+          "256": false,
+          "512": false
+        },
+        "tier_64": {
+          "count": 64,
+          "total_occurrences": 486667,
+          "distinct_documents_sum": 65218,
+          "weighted_token_saving": 885155,
+          "min_count": 128,
+          "min_doc_count": 61,
+          "min_score": 60.30553501834073,
+          "sha256": "037b2fdae31d03bc67a85c9cede5f6e00353e55e9d2a48070afd5cf3e78b6643"
+        },
+        "candidate_summary_sha256": "e5e7e858eae210b0541354eb8b8c64013de6c953188ba025f41323a407581cea"
+      },
+      "sft": {
+        "rows": 435380,
+        "splits": {
+          "train": 430880,
+          "validation": 4500
+        },
+        "stages": {
+          "contextual": 302774,
+          "general_replay": 128106,
+          "validation": 4500
+        },
+        "documents": 11473,
+        "tier_size": 64,
+        "min_train_contexts_per_token": 102,
+        "median_train_contexts_per_token": 3043,
+        "max_train_contexts_per_token": 53680,
+        "min_train_documents_per_token": 60,
+        "validation_evaluation_counts": {
+          "english-to-russian": 100,
+          "english-to-simplified-chinese": 100,
+          "english-to-spanish": 100,
+          "simplified-chinese-to-english": 100
+        },
+        "heldout_evaluation_counts": {
+          "english-to-russian": 100,
+          "english-to-simplified-chinese": 100,
+          "english-to-spanish": 100,
+          "simplified-chinese-to-english": 100
+        },
+        "evaluation_overlap_count": 0,
+        "document_overlap_count": 0,
+        "sft_sha256": "2ce59546f00a6a51971ad89ff8c079f276f3daceb9687fd25bf79dbf7ca80265",
+        "manifest_sha256": "53030df48ccea3cb74c152008f634760d8d56669195c2ea6bfa09850594e1934"
+      },
+      "tokenization_preflight": {
+        "selected": {
+          "contextual": 50000,
+          "general_replay": 10000,
+          "validation": 512
+        },
+        "max_length": 2048,
+        "lengths": {
+          "contextual": {
+            "min": 43,
+            "median": 139.0,
+            "mean": 157.32608,
+            "max": 1248
+          },
+          "general_replay": {
+            "min": 46,
+            "median": 118.0,
+            "mean": 131.4867,
+            "max": 1066
+          },
+          "validation": {
+            "min": 47,
+            "median": 146.5,
+            "mean": 165.01171875,
+            "max": 715
+          }
+        },
+        "new_token_count": 64,
+        "new_tokens_observed_in_stage1": 64,
+        "tokenizer_round_trip": true,
+        "passed": true,
+        "sha256": "f3d28b4c6a43d931a94b5f6743b24226aaa336337de55d213ef164cd7c1cd445"
+      },
+      "final_input_check": "PASS"
+    },
+    "gemma4-31b": {
+      "data": {
+        "rows": {
+          "train": 461172,
+          "test": 82405,
+          "validation": 56707
+        },
+        "documents": {
+          "train": 12534,
+          "validation": 1605,
+          "test": 1560
+        },
+        "source_rows": {
+          "train": {
+            "unpc-v1-full-six-way": 456109,
+            "wikimedia-contenttranslation-20261204": 5063
+          },
+          "validation": {
+            "unpc-v1-full-six-way": 56018,
+            "wikimedia-contenttranslation-20261204": 689
+          },
+          "test": {
+            "unpc-v1-full-six-way": 81763,
+            "wikimedia-contenttranslation-20261204": 642
+          }
+        },
+        "direction_rows": {
+          "train": {
+            "English->Russian": 83489,
+            "English->Simplified Chinese": 101902,
+            "English->Spanish": 148371,
+            "Simplified Chinese->English": 127410
+          },
+          "validation": {
+            "English->Russian": 10295,
+            "English->Simplified Chinese": 12358,
+            "English->Spanish": 17917,
+            "Simplified Chinese->English": 16137
+          },
+          "test": {
+            "English->Russian": 14595,
+            "English->Simplified Chinese": 19540,
+            "English->Spanish": 27901,
+            "Simplified Chinese->English": 20369
+          }
+        },
+        "term_annotations": {
+          "train": 469601,
+          "validation": 57823,
+          "test": 84439
+        },
+        "mean_term_annotations_per_row": {
+          "train": 1.0182773455456966,
+          "validation": 1.019680110039325,
+          "test": 1.0246829682664886
+        },
+        "selected_pairs": 55,
+        "train_ready_pairs": 55,
+        "data_sufficiency": "PASS",
+        "document_overlap_count": 0,
+        "fixed_evaluation_overlap_count": 0,
+        "mining_document_overlap_count": 0,
+        "exact_bilingual_duplicate_count": 0,
+        "manifest_sha256": "49a89679f2df50f8b50e875bd66f1509eca4f4d6be2c2c81c8deabd6880e7b5f",
+        "preflight_sha256": "a81454045fb7fce6475afb766827a7f5077dd394a1982040e559500b741f0cab"
+      },
+      "candidates": {
+        "inventory_count": 173,
+        "eligible_count": 122,
+        "tier_counts": {
+          "64": 64,
+          "128": 108,
+          "256": 113,
+          "512": 122
+        },
+        "tier_complete": {
+          "64": true,
+          "128": false,
+          "256": false,
+          "512": false
+        },
+        "tier_64": {
+          "count": 64,
+          "total_occurrences": 331069,
+          "distinct_documents_sum": 48904,
+          "weighted_token_saving": 547890,
+          "min_count": 172,
+          "min_doc_count": 61,
+          "min_score": 47.38101932070082,
+          "sha256": "758382793d6aa7fe204d41e9e762d818f3e5eef05bc087d990c3af5c2aa62c71"
+        },
+        "candidate_summary_sha256": "fd712d0019611ee394cde066419958b48540fbf54ef9a008cd91f2d0109395f7"
+      },
+      "sft": {
+        "rows": 435380,
+        "splits": {
+          "train": 430880,
+          "validation": 4500
+        },
+        "stages": {
+          "contextual": 302774,
+          "general_replay": 128106,
+          "validation": 4500
+        },
+        "documents": 10317,
+        "tier_size": 64,
+        "min_train_contexts_per_token": 151,
+        "median_train_contexts_per_token": 3102,
+        "max_train_contexts_per_token": 33852,
+        "min_train_documents_per_token": 61,
+        "validation_evaluation_counts": {
+          "english-to-russian": 100,
+          "english-to-simplified-chinese": 100,
+          "english-to-spanish": 100,
+          "simplified-chinese-to-english": 100
+        },
+        "heldout_evaluation_counts": {
+          "english-to-russian": 100,
+          "english-to-simplified-chinese": 100,
+          "english-to-spanish": 100,
+          "simplified-chinese-to-english": 100
+        },
+        "evaluation_overlap_count": 0,
+        "document_overlap_count": 0,
+        "sft_sha256": "90d437a4842dfe64d0a6d67244c9ab9e5bea77d45c48074b658aaa49dd85ca97",
+        "manifest_sha256": "86c0082a55c53964a2218885596b4cb7c1d6b8e4cd3d70e183e6750aa6e4e61f"
+      },
+      "tokenization_preflight": {
+        "selected": {
+          "contextual": 50000,
+          "general_replay": 10000,
+          "validation": 512
+        },
+        "max_length": 2048,
+        "lengths": {
+          "contextual": {
+            "min": 41,
+            "median": 130.0,
+            "mean": 148.5354,
+            "max": 1248
+          },
+          "general_replay": {
+            "min": 41,
+            "median": 110.0,
+            "mean": 121.8029,
+            "max": 1016
+          },
+          "validation": {
+            "min": 44,
+            "median": 139.0,
+            "mean": 157.671875,
+            "max": 713
+          }
+        },
+        "new_token_count": 64,
+        "new_tokens_observed_in_stage1": 64,
+        "tokenizer_round_trip": true,
+        "passed": true,
+        "sha256": "11bc1ab71245d02acd38cea288ddc1b44b65711971730802fe8babe14da99190"
+      },
+      "final_input_check": "PASS"
+    }
+  },
+  "gpu_work_submitted": false
+}

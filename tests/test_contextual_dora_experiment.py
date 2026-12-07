@@ -1,3 +1,4 @@
+import gzip
 import json
 import math
 import zipfile
@@ -5,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from experiments.contextual_dora.build_failure_sft import build_failure_sft
 from experiments.contextual_dora.build_scaled_sft import build_scaled_sft
 from experiments.contextual_dora.build_sft import build_sft_rows
 from experiments.contextual_dora.candidate_analysis import (
@@ -22,7 +24,17 @@ from experiments.contextual_dora.common import (
     candidate_is_eligible,
     candidate_score,
     count_literal,
+    sha256_file,
     text_fingerprint,
+)
+from experiments.contextual_dora.evaluate import generation_eos_token_ids
+from experiments.contextual_dora.expand_failure_contexts import (
+    PairMatcher,
+    _matched_surface,
+    _wikimedia_document_id,
+    expand_from_plan,
+    iter_json_array,
+    load_selected_pairs,
 )
 from experiments.contextual_dora.failure_mining import (
     build_selected_contexts,
@@ -53,6 +65,124 @@ from experiments.contextual_dora.prepare_un_contexts import (
     parse_un_thesaurus,
 )
 from experiments.contextual_dora.train import masked_sft_example, validate_sft_manifest
+from experiments.contextual_dora.validate_failure_data import validate_failure_data
+
+
+def _failure_sft_context(
+    row_id: str,
+    split: str,
+    document_id: str,
+    source: str,
+    target: str,
+    term_source: str,
+    term_target: str,
+) -> dict:
+    return {
+        "id": row_id,
+        "split": split,
+        "document_id": document_id,
+        "source_lang": "English",
+        "target_lang": "Spanish",
+        "source": source,
+        "target": target,
+        "source_sha256": text_fingerprint(source),
+        "target_sha256": text_fingerprint(target),
+        "proper_terms": [{"source": term_source, "target": term_target}],
+    }
+
+
+def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
+    focused_train = [
+        _failure_sft_context(
+            "train-a",
+            "train",
+            "doc-a",
+            "Alpha appears here.",
+            "Alfa aparece.",
+            "Alpha",
+            "Alfa",
+        ),
+        _failure_sft_context(
+            "train-b",
+            "train",
+            "doc-b",
+            "Beta appears here.",
+            "Beta aparece.",
+            "Beta",
+            "Beta",
+        ),
+    ]
+    validation = [
+        _failure_sft_context(
+            "val-a",
+            "validation",
+            "doc-v1",
+            "Alpha validation.",
+            "Alfa validación.",
+            "Alpha",
+            "Alfa",
+        ),
+        _failure_sft_context(
+            "val-b",
+            "validation",
+            "doc-v2",
+            "Beta validation.",
+            "Beta validación.",
+            "Beta",
+            "Beta",
+        ),
+    ]
+    replay = [
+        {
+            "id": "replay-a",
+            "split": "train",
+            "document_id": "doc-a",
+            "source_lang": "English",
+            "target_lang": "Spanish",
+            "source": "A general sentence.",
+            "target": "Una oración general.",
+        },
+        {
+            "id": "replay-b",
+            "split": "train",
+            "document_id": "doc-b",
+            "source_lang": "English",
+            "target_lang": "Spanish",
+            "source": "Another general sentence.",
+            "target": "Otra oración general.",
+        },
+        {
+            "id": "wrong-document",
+            "split": "train",
+            "document_id": "doc-v1",
+            "source_lang": "English",
+            "target_lang": "Spanish",
+            "source": "This row must not be replayed.",
+            "target": "Esta fila no debe usarse.",
+        },
+    ]
+    rows = build_failure_sft(
+        focused_train,
+        replay,
+        validation,
+        ["Alpha", "Beta"],
+        stage1_rows=2,
+        stage2_rows=2,
+        validation_count=2,
+        fixed_evaluation_hashes=set(),
+        seed=17,
+    )
+    assert [row["stage"] for row in rows].count("contextual") == 2
+    assert [row["stage"] for row in rows].count("general_replay") == 2
+    assert [row["stage"] for row in rows].count("validation") == 2
+    assert {row["document_id"] for row in rows if row["split"] == "train"} == {
+        "doc-a",
+        "doc-b",
+    }
+
+
+def test_expanded_annotation_preserves_observed_token_casing() -> None:
+    assert _matched_surface("The Central Bank responded.", "central bank") == "Central Bank"
 
 
 def _context(
@@ -300,6 +430,17 @@ class _FakeTokenIds:
         return list(self._values)
 
 
+def test_contextual_evaluation_honors_all_generation_stops() -> None:
+    class FakeModel:
+        class generation_config:
+            eos_token_id = [1, 106, 50]
+
+    class FakeTokenizer:
+        eos_token_id = 1
+
+    assert generation_eos_token_ids(FakeModel(), FakeTokenizer()) == [1, 106, 50]
+
+
 def test_selected_context_split_excludes_mining_documents() -> None:
     selected_id = pair_id("English", "Spanish", "source term", "target term")
     documents_by_split = {}
@@ -340,6 +481,215 @@ def test_selected_context_split_excludes_mining_documents() -> None:
         for values in by_split.values()
         for row in values
     )
+
+
+def test_streaming_json_array_handles_objects_across_small_chunks(tmp_path: Path) -> None:
+    path = tmp_path / "records.json.gz"
+    expected = [
+        {"id": "article-1/segment-1", "nested": {"text": "alpha"}},
+        {"id": "article-1/segment-2", "nested": {"text": "beta"}},
+    ]
+    with gzip.open(path, "wt", encoding="utf-8") as handle:
+        json.dump(expected, handle, ensure_ascii=False, indent=2)
+
+    with gzip.open(path, "rt", encoding="utf-8") as handle:
+        actual = list(iter_json_array(handle, chunk_size=7))
+
+    assert actual == expected
+
+
+def test_expansion_matcher_requires_source_and_expected_target(tmp_path: Path) -> None:
+    selected = tmp_path / "selected.jsonl"
+    selected.write_text(
+        json.dumps(
+            {
+                "source": "central bank",
+                "target": "banco central",
+                "source_lang": "English",
+                "target_lang": "Spanish",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    pairs, _ = load_selected_pairs({"model": selected})
+    matcher = PairMatcher(pairs)
+
+    matched = matcher.match(
+        {
+            "en": "The central bank published a report.",
+            "es": "El banco central publicó un informe.",
+        }
+    )
+    missing_target = matcher.match(
+        {
+            "en": "The central bank published a report.",
+            "es": "La institución publicó un informe.",
+        }
+    )
+
+    assert len(matched[("English", "Spanish")]) == 1
+    assert missing_target == {}
+
+
+def test_expansion_matcher_keeps_overlapping_selected_sources(tmp_path: Path) -> None:
+    selected = tmp_path / "selected.jsonl"
+    rows = [
+        {
+            "source": "central bank",
+            "target": "banco central",
+            "source_lang": "English",
+            "target_lang": "Spanish",
+        },
+        {
+            "source": "bank",
+            "target": "banco",
+            "source_lang": "English",
+            "target_lang": "Spanish",
+        },
+    ]
+    selected.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+    pairs, _ = load_selected_pairs({"model": selected})
+
+    matched = PairMatcher(pairs).match(
+        {"en": "The central bank acts.", "es": "El banco central actúa."}
+    )
+
+    assert len(matched[("English", "Spanish")]) == 2
+
+
+def test_wikimedia_document_grouping_uses_article_not_segment_or_direction() -> None:
+    first = _wikimedia_document_id("article-17/segment-a")
+    second = _wikimedia_document_id("article-17/segment-b")
+
+    assert first == second
+    assert first != _wikimedia_document_id("article-18/segment-a")
+
+
+def test_failure_context_expansion_builds_model_specific_ignored_data(
+    tmp_path: Path,
+) -> None:
+    selected = tmp_path / "selected.jsonl"
+    selected.write_text(
+        json.dumps(
+            {
+                "source": "central bank",
+                "target": "banco central",
+                "source_lang": "English",
+                "target_lang": "Spanish",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    mining = tmp_path / "mining.txt"
+    mining.write_text("", encoding="utf-8")
+    evaluation_rows = tmp_path / "evaluation.jsonl"
+    evaluation_rows.write_text(
+        json.dumps({"source": "An unrelated fixed evaluation sentence."}) + "\n",
+        encoding="utf-8",
+    )
+    evaluation_config = tmp_path / "studies.json"
+    evaluation_config.write_text(
+        json.dumps([{"path": str(evaluation_rows)}]), encoding="utf-8"
+    )
+
+    un_values = {
+        "ids": "doc-a en:1:1 es:1:1 ru:1:1 zh:1:1\n",
+        "en": "The central bank published a detailed annual report.\n",
+        "es": "El banco central publicó un informe anual detallado.\n",
+        "ru": "Центральный банк опубликовал подробный годовой отчет.\n",
+        "zh": "中央银行发布了详细的年度报告。\n",
+    }
+    un_files = {}
+    for language, content in un_values.items():
+        path = tmp_path / f"un.{language}"
+        path.write_text(content, encoding="utf-8")
+        un_files[language] = {
+            "path": str(path),
+            "sha256": sha256_file(path),
+        }
+
+    wiki_files = []
+    for direction in ("en-es", "en-ru", "en-zh", "zh-en"):
+        path = tmp_path / f"{direction}.json.gz"
+        records = []
+        if direction == "en-es":
+            records.append(
+                {
+                    "id": "article-9/segment-1",
+                    "sourceLanguage": "en",
+                    "targetLanguage": "es",
+                    "source": {
+                        "content": "A central bank can publish another policy report."
+                    },
+                    "target": {
+                        "content": "Un banco central puede publicar otro informe de política."
+                    },
+                }
+            )
+        with gzip.open(path, "wt", encoding="utf-8") as handle:
+            json.dump(records, handle)
+        wiki_files.append(
+            {
+                "direction": direction,
+                "path": str(path),
+                "sha256": sha256_file(path),
+            }
+        )
+
+    selected_sha = sha256_file(selected)
+    plan = {
+        "inputs": {
+            "selected_pairs": {
+                "qwen": {"path": str(selected), "sha256": selected_sha},
+                "gemma": {"path": str(selected), "sha256": selected_sha},
+            },
+            "mining_documents": {
+                "path": str(mining),
+                "sha256": sha256_file(mining),
+            },
+            "evaluation_config": {
+                "path": str(evaluation_config),
+                "sha256": sha256_file(evaluation_config),
+            },
+            "unpc": {"expected_aligned_rows": 1, "files": un_files},
+            "wikimedia": {"files": wiki_files},
+        },
+        "quality_filters": {"minimum_characters": 20, "maximum_characters": 1400},
+        "split": {
+            "seed": "failure-selected-data-v2",
+            "train_ratio": 0.8,
+            "validation_ratio": 0.1,
+            "test_ratio": 0.1,
+        },
+        "output_root": str(tmp_path / "expanded"),
+    }
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(json.dumps(plan), encoding="utf-8")
+
+    aggregate = expand_from_plan(plan_path, root=tmp_path)
+
+    for model in ("qwen", "gemma"):
+        assert sum(aggregate["models"][model]["rows"].values()) == 2
+        assert aggregate["models"][model]["selected_pairs"] == 1
+        manifest = json.loads(
+            (tmp_path / "expanded" / model / "manifest.json").read_text()
+        )
+        assert manifest["selected_pair_input"]["sha256"] == selected_sha
+        assert manifest["selected_pairs"] == 1
+        assert manifest["fixed_evaluation_overlap_count"] == 0
+        assert sum(manifest["rows"].values()) == 2
+        preflight = validate_failure_data(
+            manifest_path=tmp_path / "expanded" / model / "manifest.json",
+            selected_pairs_path=selected,
+            mining_documents_path=mining,
+            evaluation_config_path=evaluation_config,
+        )
+        assert preflight["passed"] is True
+        assert preflight["data_sufficiency"] == "FAIL"
 
 
 def test_candidate_analysis_counts_frequency_documents_and_sides() -> None:

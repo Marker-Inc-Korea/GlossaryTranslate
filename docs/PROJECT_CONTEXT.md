@@ -91,6 +91,16 @@ produced 6,525 contexts with 28 train-ready pairs. Both failed the predeclared
 25,000-row and 32-pair data gate, so no adaptation training was submitted. See
 `reports/contextual-dora-failure-mined-v2.md`.
 
+The data-only remedy keeps those term sets frozen, scans all 11,365,709 declared UN
+alignments, and adds article-grouped Wikimedia Content Translation contexts. Qwen now
+has 590,375 training rows with all 69 pairs train-ready; Gemma has 461,172 rows with
+all 55 pairs train-ready. Independent validation found zero document, mining,
+fixed-evaluation, or exact bilingual duplicate overlap. Separate 64-token tiers and
+the exact 302,774 + 128,106 two-stage SFT inputs passed CPU round-trip and sequence
+checks for both models. Larger tiers are not backfilled when the frozen hard-pair
+inventory cannot complete them. See
+`reports/contextual-dora-failure-mined-data-expansion.md`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
@@ -99,6 +109,8 @@ produced 6,525 contexts with 28 train-ready pairs. Both failed the predeclared
   acknowledgement and disclaimer
 - UN Thesaurus: optional independent term candidates, non-commercial use with UN
   acknowledgement
+- Wikimedia Content Translation 2026-12-04: optional article-grouped contextual
+  training, CC BY-SA 4.0
 - Public source text is downloaded from upstream and is not redistributed in the
   package or result-only release bundle.
 
@@ -126,9 +138,9 @@ produced 6,525 contexts with 28 train-ready pairs. Both failed the predeclared
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Add a separately licensed, document-grouped public parallel source for the already
-   selected model-specific hard pairs; rerun the data gate before any tokenizer or
-   DoRA training submission.
+6. Run the committed model-specific tier-64 contextual embedding + DoRA validation
+   through Slurm, Qwen first and Gemma separately, without opening held-out/fixed
+   tests before each validation gate passes.
 
 ## Starting a new OMX session
 

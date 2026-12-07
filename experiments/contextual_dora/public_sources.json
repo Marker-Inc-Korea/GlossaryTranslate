@@ -41,6 +41,31 @@
         "18": "science and technology"
       },
       "redistribution": "The downloaded thesaurus and extracted term strings remain ignored and are not redistributed."
+    },
+    "wikimedia_content_translation_2026_12_04": {
+      "official_page": "https://dumps.wikimedia.org/other/contenttranslation/20261204/",
+      "corpus_information": "https://opus.nlpl.eu/datasets/wikimedia",
+      "license_and_terms": "CC BY-SA 4.0; attribution and share-alike terms apply separately from the Apache-2.0 code license.",
+      "files": [
+        {
+          "name": "cx-corpora.en2es.text.json.gz",
+          "sha256": "7c80feee9f3b66ca9733af3c8b268136c18b80a33ea21d4e7ac2091afc3b86c3"
+        },
+        {
+          "name": "cx-corpora.en2ru.text.json.gz",
+          "sha256": "fb42f10db94ba98f839f5a5a645eec012cc45e92f06ac57972ad9789dc88f574"
+        },
+        {
+          "name": "cx-corpora.en2zh.text.json.gz",
+          "sha256": "522ec86c7da368d8a213d11e1ca522118cd0ab0eee4d772d4137ea58e78994b9"
+        },
+        {
+          "name": "cx-corpora.zh2en.text.json.gz",
+          "sha256": "ec7572c5903d9d99538c1436bfe5a4db2394caf9d9b5b5dc5a7d6eeab02152a0"
+        }
+      ],
+      "document_grouping": "The stable article/translation identifier before the slash in each record id is the split key.",
+      "redistribution": "Raw and processed sentence text remains ignored and is not committed or published by this project."
     }
   }
 }

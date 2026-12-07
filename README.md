@@ -174,9 +174,15 @@ gate; Gemma failed the pre-training initialization diagnostic. The next data sta
 therefore selects model-specific hard terms only after at least five base/no-term
 document probes and a 40% expected-target omission rate. That stage selected 69 Qwen
 pairs and 55 Gemma pairs, but both UN-only context sets failed the predeclared
-25,000-row data gate, so no new adaptation training was submitted. See the
+25,000-row data gate, so no adaptation was submitted from that input. A data-only
+successor kept those pairs frozen and expanded their contexts with the full declared
+UN alignment set plus article-grouped Wikimedia translations. The new inputs pass the
+gate with 590,375 Qwen and 461,172 Gemma training rows; all 69 and 55 pairs are
+train-ready. Separate tier-64 SFT and CPU tokenizer checks also pass. Larger tiers are
+not filled with terms outside the base-failure rule. See the
 [scaled contextual DoRA report](reports/contextual-dora-scaled-tier64.md),
-[failure-mining v2 report](reports/contextual-dora-failure-mined-v2.md), and
+[failure-mining v2 report](reports/contextual-dora-failure-mined-v2.md),
+[data-expansion/input report](reports/contextual-dora-failure-mined-data-expansion.md), and
 [experiment instructions](experiments/contextual_dora/README.md).
 
 For production planning, see the

@@ -1,0 +1,520 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from typing import Any
+
+from experiments.contextual_dora.build_scaled_sft import _matched_tokens, _patterns
+from experiments.contextual_dora.build_sft import SYSTEM_TEMPLATE
+from experiments.contextual_dora.common import (
+    normalize_text,
+    read_json,
+    read_jsonl,
+    sha256_file,
+    text_fingerprint,
+    write_json,
+    write_jsonl,
+)
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Build two-stage SFT from frozen failure-mined contexts plus general replay"
+        )
+    )
+    parser.add_argument("--focused-train", type=Path, required=True)
+    parser.add_argument("--focused-validation", type=Path, required=True)
+    parser.add_argument("--focused-test", type=Path, required=True)
+    parser.add_argument("--focused-manifest", type=Path, required=True)
+    parser.add_argument("--replay", type=Path, required=True)
+    parser.add_argument("--tier", type=Path, required=True)
+    parser.add_argument("--candidate-summary", type=Path, required=True)
+    parser.add_argument("--evaluation-config", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--validation-eval-dir", type=Path, required=True)
+    parser.add_argument("--validation-config", type=Path, required=True)
+    parser.add_argument("--heldout-eval-dir", type=Path, required=True)
+    parser.add_argument("--heldout-config", type=Path, required=True)
+    parser.add_argument("--stage1-rows", type=int, default=302_774)
+    parser.add_argument("--stage2-rows", type=int, default=128_106)
+    parser.add_argument("--validation-rows", type=int, default=4_500)
+    parser.add_argument("--eval-per-direction", type=int, default=100)
+    parser.add_argument("--seed", type=int, default=17)
+    return parser
+
+
+def _stable_score(seed: int, row_id: str, purpose: str) -> int:
+    return int.from_bytes(
+        hashlib.sha256(f"{purpose}:{seed}:{row_id}".encode()).digest()[:16],
+        "big",
+    )
+
+
+def _evaluation_source_hashes(config_path: Path) -> set[str]:
+    config = read_json(config_path)
+    root = config_path.resolve().parents[2]
+    hashes: set[str] = set()
+    for study in config:
+        path = Path(str(study["path"]))
+        if not path.is_absolute():
+            path = root / path
+        for row in read_jsonl(path):
+            hashes.add(text_fingerprint(str(row.get("source") or "")))
+    return hashes
+
+
+def _checked_rows(path: Path, expected_split: str) -> list[dict[str, Any]]:
+    rows = []
+    for row in read_jsonl(path):
+        if row.get("split") != expected_split:
+            raise ValueError(
+                f"{path} contains split {row.get('split')!r}; expected {expected_split!r}"
+            )
+        if not row.get("document_id"):
+            raise ValueError(f"{path} row is missing document_id")
+        source = str(row.get("source") or "")
+        target = str(row.get("target") or row.get("reference") or "")
+        if not source or not target:
+            raise ValueError(f"{path} row has an empty source or target")
+        if row.get("source_sha256") != text_fingerprint(source):
+            raise ValueError(f"{path} source fingerprint mismatch")
+        if row.get("target_sha256") != text_fingerprint(target):
+            raise ValueError(f"{path} target fingerprint mismatch")
+        rows.append(dict(row))
+    return rows
+
+
+def _token_lookup(tokens: Iterable[str]) -> dict[str, str]:
+    lookup: dict[str, str] = {}
+    for token in tokens:
+        normalized = normalize_text(token)
+        if normalized in lookup and lookup[normalized] != token:
+            raise ValueError("tier contains normalization-colliding tokens")
+        lookup[normalized] = token
+    return lookup
+
+
+def _annotation_tokens(
+    row: Mapping[str, Any], lookup: Mapping[str, str]
+) -> list[str]:
+    matched = {
+        lookup[normalized]
+        for term in row.get("proper_terms") or ()
+        if isinstance(term, Mapping)
+        for key in ("source", "target")
+        if (value := term.get(key))
+        if (normalized := normalize_text(str(value))) in lookup
+    }
+    return sorted(matched)
+
+
+def _sft_payload(
+    row: Mapping[str, Any], matched: list[str], *, stage: str
+) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "task": "translation",
+        "split": "validation" if stage == "validation" else "train",
+        "stage": stage,
+        "document_id": row["document_id"],
+        "source_sha256": row["source_sha256"],
+        "target_sha256": row["target_sha256"],
+        "messages": [
+            {
+                "role": "system",
+                "content": SYSTEM_TEMPLATE.format(
+                    source_lang=row.get("source_lang") or "the source language",
+                    target_lang=row.get("target_lang") or "the target language",
+                ),
+            },
+            {"role": "user", "content": row["source"]},
+            {"role": "assistant", "content": row["target"]},
+        ],
+        "matched_new_tokens": matched,
+        "is_replay": stage == "general_replay",
+    }
+
+
+def _coverage_first(
+    rows: list[dict[str, Any]], tokens: list[str], *, seed: int, purpose: str
+) -> list[dict[str, Any]]:
+    remaining = set(tokens)
+    ordered = sorted(
+        rows,
+        key=lambda row: (_stable_score(seed, str(row["id"]), purpose), row["id"]),
+    )
+    prefix = []
+    rest = []
+    for row in ordered:
+        if remaining.intersection(row["matched_new_tokens"]):
+            prefix.append(row)
+            remaining.difference_update(row["matched_new_tokens"])
+        else:
+            rest.append(row)
+    if remaining:
+        raise ValueError(f"{len(remaining)} tier tokens lack {purpose} context")
+    return prefix + rest
+
+
+def _direction(row: Mapping[str, Any]) -> str:
+    source = str(row.get("source_lang") or "unknown").replace(" ", "-").casefold()
+    target = str(row.get("target_lang") or "unknown").replace(" ", "-").casefold()
+    return f"{source}-to-{target}"
+
+
+def _evaluation_record(
+    row: Mapping[str, Any], upstream: str, token_lookup: Mapping[str, str]
+) -> dict[str, Any]:
+    proper_terms = [
+        dict(term)
+        for term in row.get("proper_terms") or ()
+        if isinstance(term, Mapping)
+        if any(
+            normalize_text(str(term.get(key) or "")) in token_lookup
+            for key in ("source", "target")
+        )
+    ]
+    if not proper_terms:
+        raise ValueError("evaluation row has no tier-backed proper term")
+    return {
+        "id": row["id"],
+        "domain": row.get("domain") or "public parallel translation context",
+        "source_lang": row.get("source_lang") or "",
+        "target_lang": row.get("target_lang") or "",
+        "source": row["source"],
+        "reference": row["target"],
+        "proper_terms": proper_terms,
+        "random_terms": [],
+        "metadata": {
+            "upstream": upstream,
+            "document_id": row["document_id"],
+        },
+    }
+
+
+def _write_evaluation_studies(
+    rows: list[dict[str, Any]],
+    token_lookup: Mapping[str, str],
+    output_dir: Path,
+    config_path: Path,
+    *,
+    label: str,
+    per_direction: int,
+    seed: int,
+) -> dict[str, int]:
+    by_direction: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        if _annotation_tokens(row, token_lookup):
+            by_direction[_direction(row)].append(row)
+    output_dir.mkdir(parents=True, exist_ok=False)
+    config = []
+    counts = {}
+    for direction, direction_rows in sorted(by_direction.items()):
+        direction_rows.sort(
+            key=lambda row: (
+                _stable_score(seed, str(row["id"]), f"{label}:{direction}"),
+                row["id"],
+            )
+        )
+        selected = direction_rows[:per_direction]
+        if len(selected) < min(25, per_direction):
+            raise ValueError(
+                f"{label} direction {direction} has only {len(selected)} tier-bearing rows"
+            )
+        path = output_dir / f"{direction}.jsonl"
+        write_jsonl(
+            path,
+            (_evaluation_record(row, label, token_lookup) for row in selected),
+        )
+        counts[direction] = len(selected)
+        config.append(
+            {
+                "label": f"{label} {direction}",
+                "path": str(path.resolve()),
+                "modes": ["no_term", "proper"],
+                "max_new_tokens": 512,
+                "toy_limit": min(8, len(selected)),
+                "pilot_limit": len(selected),
+            }
+        )
+    if not config:
+        raise ValueError(f"no {label} evaluation studies were generated")
+    write_json(config_path, config)
+    return counts
+
+
+def build_failure_sft(
+    focused_train: list[dict[str, Any]],
+    replay_rows: Iterable[dict[str, Any]],
+    validation_rows: list[dict[str, Any]],
+    tokens: list[str],
+    *,
+    stage1_rows: int,
+    stage2_rows: int,
+    validation_count: int,
+    fixed_evaluation_hashes: set[str],
+    seed: int,
+) -> list[dict[str, Any]]:
+    if stage1_rows < len(tokens) or stage2_rows < 1 or validation_count < len(tokens):
+        raise ValueError("declared stage sizes cannot cover the complete token tier")
+    lookup = _token_lookup(tokens)
+    train_documents = {str(row["document_id"]) for row in focused_train}
+    contextual = []
+    used_bilingual = set()
+    for row in focused_train:
+        matched = _annotation_tokens(row, lookup)
+        if not matched:
+            continue
+        key = (row["source_sha256"], row["target_sha256"])
+        if key in used_bilingual:
+            continue
+        used_bilingual.add(key)
+        contextual.append(_sft_payload(row, matched, stage="contextual"))
+    contextual = _coverage_first(
+        contextual, tokens, seed=seed, purpose="stage1-contextual"
+    )
+
+    patterns = _patterns(tokens)
+    replay = []
+    for row in replay_rows:
+        if row.get("split") != "train":
+            continue
+        if str(row.get("document_id") or "") not in train_documents:
+            continue
+        source = str(row.get("source") or "")
+        target = str(row.get("target") or row.get("reference") or "")
+        if not source or not target:
+            raise ValueError("replay row has an empty source or target")
+        source_hash = text_fingerprint(source)
+        target_hash = text_fingerprint(target)
+        if source_hash in fixed_evaluation_hashes:
+            continue
+        if _matched_tokens(source, target, patterns):
+            continue
+        key = (source_hash, target_hash)
+        if key in used_bilingual:
+            continue
+        used_bilingual.add(key)
+        checked = dict(row)
+        checked["source_sha256"] = source_hash
+        checked["target_sha256"] = target_hash
+        replay.append(_sft_payload(checked, [], stage="general_replay"))
+    replay.sort(
+        key=lambda row: (
+            _stable_score(seed, str(row["id"]), "general-replay"),
+            row["id"],
+        )
+    )
+
+    contextual_selected = contextual[:stage1_rows]
+    stage1_replay_count = stage1_rows - len(contextual_selected)
+    required_replay = stage1_replay_count + stage2_rows
+    if len(replay) < required_replay:
+        raise ValueError(
+            f"only {len(replay)} eligible replay rows; need {required_replay}"
+        )
+    stage1_replay = replay[:stage1_replay_count]
+    for row in stage1_replay:
+        row["stage"] = "contextual"
+        row["is_replay"] = True
+    stage2 = replay[stage1_replay_count:required_replay]
+
+    validation = []
+    for row in validation_rows:
+        matched = _annotation_tokens(row, lookup)
+        if matched:
+            validation.append(_sft_payload(row, matched, stage="validation"))
+    validation = _coverage_first(
+        validation, tokens, seed=seed, purpose="validation"
+    )
+    if len(validation) < validation_count:
+        raise ValueError(
+            f"only {len(validation)} tier-bearing validation rows; need {validation_count}"
+        )
+    return contextual_selected + stage1_replay + stage2 + validation[:validation_count]
+
+
+def main() -> int:
+    args = _parser().parse_args()
+    files = (
+        args.output,
+        args.manifest,
+        args.validation_config,
+        args.heldout_config,
+    )
+    if any(path.exists() for path in files):
+        raise SystemExit("refusing to overwrite a failure-mined SFT artifact")
+    if args.validation_eval_dir.exists() or args.heldout_eval_dir.exists():
+        raise SystemExit("refusing to overwrite an evaluation directory")
+
+    candidate_summary = read_json(args.candidate_summary)
+    if not candidate_summary.get("eligible_for_training"):
+        raise SystemExit("candidate tiers from evaluation audits cannot be used for SFT")
+    tier_sha256 = sha256_file(args.tier)
+    declared_tier = next(
+        (
+            row
+            for row in candidate_summary.get("tiers", {}).values()
+            if row.get("sha256") == tier_sha256
+        ),
+        None,
+    )
+    if not declared_tier or not declared_tier.get("complete"):
+        raise SystemExit("tier is not complete in candidate_summary")
+    tokens = [str(row["token"]) for row in read_jsonl(args.tier)]
+    if len(tokens) not in {64, 128, 256, 512}:
+        raise SystemExit(f"unsupported tier size: {len(tokens)}")
+
+    focused_manifest = read_json(args.focused_manifest)
+    if focused_manifest.get("data_sufficiency", {}).get("status") != "PASS":
+        raise SystemExit("focused data manifest did not pass its sufficiency gate")
+    declared_outputs = focused_manifest.get("outputs", {})
+    for split, path in (
+        ("train", args.focused_train),
+        ("validation", args.focused_validation),
+        ("test", args.focused_test),
+    ):
+        if declared_outputs.get(split, {}).get("sha256") != sha256_file(path):
+            raise SystemExit(f"focused {split} hash differs from its manifest")
+
+    focused_train = _checked_rows(args.focused_train, "train")
+    focused_validation = _checked_rows(args.focused_validation, "validation")
+    focused_test = _checked_rows(args.focused_test, "test")
+    split_documents = {
+        "train": {str(row["document_id"]) for row in focused_train},
+        "validation": {str(row["document_id"]) for row in focused_validation},
+        "test": {str(row["document_id"]) for row in focused_test},
+    }
+    if any(
+        split_documents[left] & split_documents[right]
+        for left, right in (("train", "validation"), ("train", "test"), ("validation", "test"))
+    ):
+        raise SystemExit("focused train/validation/test document overlap detected")
+    fixed_hashes = _evaluation_source_hashes(args.evaluation_config)
+    if any(
+        row["source_sha256"] in fixed_hashes
+        for row in focused_train + focused_validation + focused_test
+    ):
+        raise SystemExit("focused/fixed-evaluation source overlap detected")
+
+    rows = build_failure_sft(
+        focused_train,
+        read_jsonl(args.replay),
+        focused_validation,
+        tokens,
+        stage1_rows=args.stage1_rows,
+        stage2_rows=args.stage2_rows,
+        validation_count=args.validation_rows,
+        fixed_evaluation_hashes=fixed_hashes,
+        seed=args.seed,
+    )
+    write_jsonl(args.output, rows)
+
+    lookup = _token_lookup(tokens)
+    validation_counts = _write_evaluation_studies(
+        focused_validation,
+        lookup,
+        args.validation_eval_dir,
+        args.validation_config,
+        label="failure-mined validation",
+        per_direction=args.eval_per_direction,
+        seed=args.seed,
+    )
+    heldout_counts = _write_evaluation_studies(
+        focused_test,
+        lookup,
+        args.heldout_eval_dir,
+        args.heldout_config,
+        label="failure-mined held-out test",
+        per_direction=args.eval_per_direction,
+        seed=args.seed,
+    )
+
+    stage_counts = Counter(str(row["stage"]) for row in rows)
+    split_counts = Counter(str(row["split"]) for row in rows)
+    train_token_contexts = Counter(
+        token
+        for row in rows
+        if row["split"] == "train" and row["stage"] == "contextual"
+        for token in row["matched_new_tokens"]
+    )
+    train_token_documents: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        if row["split"] != "train" or row["stage"] != "contextual":
+            continue
+        for token in row["matched_new_tokens"]:
+            train_token_documents[token].add(str(row["document_id"]))
+    missing = set(tokens) - set(train_token_contexts)
+    if missing:
+        raise SystemExit(f"{len(missing)} tier tokens have no selected train context")
+    train_documents = {
+        str(row["document_id"]) for row in rows if row["split"] == "train"
+    }
+    selected_validation_documents = {
+        str(row["document_id"]) for row in focused_validation
+    }
+    selected_test_documents = {str(row["document_id"]) for row in focused_test}
+    if train_documents & (selected_validation_documents | selected_test_documents):
+        raise SystemExit("SFT training document overlaps validation or test")
+
+    manifest = {
+        "schema_version": 1,
+        "method": "frozen failure-mined contextual SFT plus general UN replay",
+        "rows": len(rows),
+        "splits": dict(sorted(split_counts.items())),
+        "stages": dict(sorted(stage_counts.items())),
+        "documents": len({str(row["document_id"]) for row in rows}),
+        "tier_size": len(tokens),
+        "min_train_contexts_per_token": min(train_token_contexts.values()),
+        "median_train_contexts_per_token": sorted(train_token_contexts.values())[
+            len(train_token_contexts) // 2
+        ],
+        "max_train_contexts_per_token": max(train_token_contexts.values()),
+        "min_train_documents_per_token": min(
+            len(value) for value in train_token_documents.values()
+        ),
+        "assistant_only_loss": True,
+        "evaluation_overlap_count": 0,
+        "document_overlap_count": 0,
+        "tier": {"path": str(args.tier), "sha256": tier_sha256},
+        "focused_data": {
+            "manifest": {
+                "path": str(args.focused_manifest),
+                "sha256": sha256_file(args.focused_manifest),
+            },
+            "train": {"path": str(args.focused_train), "sha256": sha256_file(args.focused_train)},
+            "validation": {
+                "path": str(args.focused_validation),
+                "sha256": sha256_file(args.focused_validation),
+            },
+            "test": {"path": str(args.focused_test), "sha256": sha256_file(args.focused_test)},
+        },
+        "replay": {"path": str(args.replay), "sha256": sha256_file(args.replay)},
+        "fixed_evaluation": {
+            "path": str(args.evaluation_config),
+            "sha256": sha256_file(args.evaluation_config),
+        },
+        "validation_evaluation": {
+            "config": str(args.validation_config),
+            "config_sha256": sha256_file(args.validation_config),
+            "counts": validation_counts,
+        },
+        "heldout_evaluation": {
+            "config": str(args.heldout_config),
+            "config_sha256": sha256_file(args.heldout_config),
+            "counts": heldout_counts,
+        },
+        "output": {"path": str(args.output), "sha256": sha256_file(args.output)},
+        "seed": args.seed,
+    }
+    write_json(args.manifest, manifest)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

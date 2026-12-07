@@ -18,6 +18,7 @@ from experiments.contextual_dora.modeling import (
     require_slurm_cuda,
     verify_mean_embeddings,
 )
+from experiments.contextual_dora.predict_base_failures import eos_token_ids
 from experiments.tokenizer_embedding.common import load_studies, slugify
 from glossaryrag.io import append_jsonl, read_jsonl
 from glossaryrag.metrics import term_success
@@ -58,6 +59,13 @@ def _version(name: str) -> str:
 
 def _limit(study: Any, key: str) -> int | None:
     return None if key == "full" else int(getattr(study, key))
+
+
+def generation_eos_token_ids(model: Any, tokenizer: Any) -> list[int]:
+    configured = getattr(getattr(model, "generation_config", None), "eos_token_id", None)
+    if configured is None:
+        configured = tokenizer.eos_token_id
+    return eos_token_ids(configured)
 
 
 def _apply_chat_template(tokenizer: Any, messages: list[dict[str, str]]) -> str:
@@ -134,6 +142,7 @@ def main() -> int:
     tokenizer.padding_side = "left"
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
+    generation_eos = generation_eos_token_ids(model, tokenizer)
     builder = PromptBuilder()
     device = model.get_input_embeddings().weight.device
     print(
@@ -190,7 +199,7 @@ def main() -> int:
                         max_new_tokens=study.max_new_tokens,
                         do_sample=False,
                         pad_token_id=tokenizer.pad_token_id,
-                        eos_token_id=tokenizer.eos_token_id,
+                        eos_token_id=generation_eos,
                     )
                 torch.cuda.synchronize()
                 elapsed = time.perf_counter() - started
@@ -248,6 +257,7 @@ def main() -> int:
         ),
         "limit_key": args.limit_key,
         "modes": list(MODES),
+        "eos_token_ids": generation_eos,
         "seed": args.seed,
         "results": result_files,
         "runtime": {

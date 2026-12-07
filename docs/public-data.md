@@ -37,10 +37,12 @@ are not part of the packaged benchmark and are not redistributed by this reposit
 |---|---|---|
 | UN Parallel Corpus v1.0 | Document-grouped English/Spanish/Russian/Chinese translation context | Official records are public domain; acknowledge the UN and retain the corpus disclaimer |
 | UN Thesaurus | Independent multilingual health, communications, finance, and science term candidates | Free non-commercial use with UN acknowledgement |
+| Wikimedia Content Translation 2026-12-04 | Additional article-grouped English/Spanish/Russian/Chinese contexts for frozen hard-term pairs | CC BY-SA 4.0; attribution and share-alike apply |
 
 Exact URLs, downloaded hashes, selected subject schemes, and redistribution boundaries
 are in
 [`experiments/contextual_dora/public_sources.json`](../experiments/contextual_dora/public_sources.json).
 These data terms are separate from the repository's Apache-2.0 code license. Do not
 publish the raw/processed text, extracted terms, adapters, or model weights as an
-Apache-2.0 project artifact.
+Apache-2.0 project artifact. Wikimedia-derived material additionally retains its
+CC BY-SA 4.0 obligations.
