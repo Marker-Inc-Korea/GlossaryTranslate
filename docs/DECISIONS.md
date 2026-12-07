@@ -221,3 +221,31 @@ terms.
 reference, term strings, predictions, selected pairs, and derived datasets remain in
 ignored paths. Commit only code, immutable model revisions, declared paths, hashes,
 procedures, and aggregate reports.
+
+## 15. Require repeated base failures for hard-term selection
+
+**Date:** 2026-12-07
+
+**Decision:** Supersede Decision 14's permissive "one failure after three documents"
+rule before using it for adaptation. A candidate pair must first occur with its
+expected target in at least 30 distinct UN training documents. This is only a data
+coverage gate; it does not rank terms or establish difficulty. In the fixed 15%
+mining-document holdout, score one deterministic representative translation row per
+pair and document, capped at ten documents. Select the pair only after at least five
+scorable documents and a distinct-document base/no-term expected-target omission rate
+of at least 40%.
+
+**Reason:** One omission can select a pair with a low empirical failure rate as the
+number of probes grows. The replacement rule measures repeated model difficulty while
+retaining enough remaining document contexts for train/validation/test construction.
+Frequency, document frequency, string length, and token savings remain ineligible as
+difficulty scores.
+
+**Preservation:** Keep the v1 plan and ignored inputs unchanged for provenance. Use a
+separate v2 plan, aggregate input declaration, result root, and Slurm scripts. Qwen
+and Gemma still receive separate predictions and selected pair sets.
+
+**Execution:** Run the two model jobs sequentially, require at least 88 GiB free on
+the Slurm-assigned approximately 96 GiB GPU before model loading, and finalize a
+model's selected contexts only after its prediction job succeeds. The existing
+25,000-row and 32-train-ready-pair data gate remains unchanged.

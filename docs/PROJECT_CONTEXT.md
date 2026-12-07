@@ -76,11 +76,14 @@ quality gate; Gemma failed the initialization diagnostic before training. See
 
 The completed frequency-selected scaled pilot is followed by a separately named
 failure-mined data stage. It reserves 15% of UN training documents for deterministic
-base/no-term inference and selects a semantic term pair only when the reference
-contains its expected target but the model output omits it. Qwen and Gemma receive
-independent selected pair sets. Mining documents can never enter the derived
-train/validation/test data, and no adaptation training begins until the declared data
-coverage gate passes. See `experiments/contextual_dora/failure_mined_plan.json`.
+base/no-term inference. Its v2 protocol first requires 30 source documents as a data
+coverage gate, scores one deterministic row from 5--10 distinct mining documents, and
+selects a semantic term pair only when at least 40% of those base outputs omit the
+expected target. Qwen and Gemma receive independent selected pair sets. Mining
+documents can never enter the derived train/validation/test data, and no adaptation
+training begins until the declared data coverage gate passes. The earlier one-failure
+v1 declaration remains preserved but is superseded by
+`experiments/contextual_dora/failure_mined_plan_v2.json`.
 
 ## Public data and licenses
 

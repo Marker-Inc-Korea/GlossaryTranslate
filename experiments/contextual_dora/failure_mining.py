@@ -81,16 +81,47 @@ def choose_mining_documents(
     return set(ordered[:count])
 
 
+def pair_document_coverage(
+    rows: Iterable[Mapping[str, Any]],
+) -> dict[str, int]:
+    """Count distinct train documents with a scorable reference for each pair."""
+    documents: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        if row.get("split") != "train":
+            continue
+        document_id = str(row.get("document_id") or "")
+        reference = str(row.get("target") or row.get("reference") or "")
+        if not document_id or not reference:
+            continue
+        seen_pairs: set[str] = set()
+        for raw_term in row.get("proper_terms") or ():
+            term = normalized_term(raw_term, row)
+            key = term["pair_id"]
+            if key in seen_pairs or not count_literal(reference, term["target"]):
+                continue
+            seen_pairs.add(key)
+            documents[key].add(document_id)
+    return {key: len(value) for key, value in documents.items()}
+
+
 def prepare_mining_rows(
     rows: Iterable[Mapping[str, Any]],
     *,
     mining_documents: set[str],
     min_pair_documents: int,
+    eligible_pair_ids: set[str] | None = None,
+    max_pair_documents: int | None = None,
+    seed: str = "failure-mining-v1",
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if min_pair_documents < 1:
         raise ValueError("min_pair_documents must be positive")
+    if max_pair_documents is not None and max_pair_documents < min_pair_documents:
+        raise ValueError(
+            "max_pair_documents must be at least min_pair_documents when set"
+        )
     provisional: list[dict[str, Any]] = []
     pair_documents: dict[str, set[str]] = defaultdict(set)
+    pair_document_rows: dict[tuple[str, str], list[int]] = defaultdict(list)
     rows_with_annotations = 0
     terms_missing_from_reference = 0
     for original in rows:
@@ -110,6 +141,11 @@ def prepare_mining_rows(
             if term["pair_id"] in seen_pairs:
                 continue
             seen_pairs.add(term["pair_id"])
+            if (
+                eligible_pair_ids is not None
+                and term["pair_id"] not in eligible_pair_ids
+            ):
+                continue
             terms.append(term)
             pair_documents[term["pair_id"]].add(document_id)
         if not terms:
@@ -123,20 +159,58 @@ def prepare_mining_rows(
                 "selection_role": "base_failure_mining_only",
             }
         )
+        row_index = len(provisional) - 1
+        for term in terms:
+            pair_document_rows[(term["pair_id"], document_id)].append(row_index)
 
     eligible = {
         key
         for key, documents in pair_documents.items()
         if len(documents) >= min_pair_documents
     }
+    selected_row_pairs: dict[int, set[str]] | None = None
+    pair_document_probes = sum(len(pair_documents[key]) for key in eligible)
+    if max_pair_documents is not None:
+        selected_row_pairs = defaultdict(set)
+        pair_document_probes = 0
+        for key in sorted(eligible):
+            ordered_documents = sorted(
+                pair_documents[key],
+                key=lambda document_id: (
+                    _hash_score(f"{key}:{document_id}", f"{seed}:pair-document"),
+                    document_id,
+                ),
+            )[:max_pair_documents]
+            pair_document_probes += len(ordered_documents)
+            for document_id in ordered_documents:
+                candidates = pair_document_rows[(key, document_id)]
+                row_index = min(
+                    candidates,
+                    key=lambda index: (
+                        _hash_score(
+                            f'{key}:{document_id}:{provisional[index].get("id", index)}',
+                            f"{seed}:representative-row",
+                        ),
+                        str(provisional[index].get("id") or index),
+                    ),
+                )
+                selected_row_pairs[row_index].add(key)
+
     output = []
     direction_counts: Counter[str] = Counter()
-    for row in provisional:
+    for row_index, row in enumerate(provisional):
         terms = [
-            term for term in row["proper_terms"] if term["pair_id"] in eligible
+            term
+            for term in row["proper_terms"]
+            if term["pair_id"] in eligible
+            and (
+                selected_row_pairs is None
+                or term["pair_id"] in selected_row_pairs.get(row_index, set())
+            )
         ]
         if not terms:
             continue
+        terms.sort(key=lambda term: term["pair_id"])
         prepared = {**row, "proper_terms": terms}
         output.append(prepared)
         direction_counts[f'{row["source_lang"]}->{row["target_lang"]}'] += 1
@@ -145,16 +219,28 @@ def prepare_mining_rows(
         "rows": len(output),
         "eligible_pairs": len(eligible),
         "min_pair_documents": min_pair_documents,
+        "source_coverage_pair_filter": eligible_pair_ids is not None,
+        "source_coverage_eligible_pairs": (
+            len(eligible_pair_ids) if eligible_pair_ids is not None else None
+        ),
+        "max_probe_documents_per_pair": max_pair_documents,
+        "pair_document_probes": pair_document_probes,
+        "one_representative_row_per_pair_document": max_pair_documents is not None,
         "terms_missing_from_reference": terms_missing_from_reference,
         "directions": dict(sorted(direction_counts.items())),
     }
 
 
 def score_failure_predictions(
-    rows: Iterable[Mapping[str, Any]], *, min_scorable_documents: int
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    min_scorable_documents: int,
+    min_failure_rate: float = 0.0,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     if min_scorable_documents < 1:
         raise ValueError("min_scorable_documents must be positive")
+    if not 0 <= min_failure_rate <= 1:
+        raise ValueError("min_failure_rate must be between zero and one")
     stats: dict[str, dict[str, Any]] = {}
     for row in rows:
         reference = str(row.get("reference") or "")
@@ -199,18 +285,23 @@ def score_failure_predictions(
         failed_documents = len(item.pop("failed_documents"))
         scored_rows = int(item["scored_rows"])
         failed_rows = int(item["failed_rows"])
+        document_failure_rate = failed_documents / scored_documents
+        is_selected = (
+            scored_documents >= min_scorable_documents
+            and failed_documents >= 1
+            and document_failure_rate >= min_failure_rate
+        )
         result = {
             **item,
             "scored_documents": scored_documents,
             "failed_documents": failed_documents,
             "failure_rate": failed_rows / scored_rows,
-            "selected": (
-                scored_documents >= min_scorable_documents and failed_rows >= 1
-            ),
+            "document_failure_rate": document_failure_rate,
+            "selected": is_selected,
             "selection_reason": (
-                "expected_target_present_in_reference_but_absent_from_base_output"
-                if scored_documents >= min_scorable_documents and failed_rows >= 1
-                else "insufficient_evidence_or_no_base_failure"
+                "base_expected_target_omission_rate_meets_threshold"
+                if is_selected
+                else "insufficient_document_evidence_or_failure_rate_below_threshold"
             ),
         }
         all_pairs.append(result)
@@ -346,6 +437,8 @@ def _distribution(values: list[int | float]) -> dict[str, int | float]:
 
 
 def _prepare_command(args: argparse.Namespace) -> int:
+    if args.min_source_pair_documents < 0:
+        raise SystemExit("min-source-pair-documents cannot be negative")
     for output in (args.output, args.manifest, args.mining_documents):
         if output.exists():
             raise SystemExit(f"refusing to overwrite failure-mining artifact: {output}")
@@ -359,10 +452,22 @@ def _prepare_command(args: argparse.Namespace) -> int:
         ratio=args.mining_document_ratio,
         salt=args.seed,
     )
+    source_pair_documents: dict[str, int] = {}
+    eligible_pair_ids: set[str] | None = None
+    if args.min_source_pair_documents:
+        source_pair_documents = pair_document_coverage(read_jsonl(args.input))
+        eligible_pair_ids = {
+            key
+            for key, document_count in source_pair_documents.items()
+            if document_count >= args.min_source_pair_documents
+        }
     prepared, summary = prepare_mining_rows(
         read_jsonl(args.input),
         mining_documents=mining_documents,
         min_pair_documents=args.min_pair_documents,
+        eligible_pair_ids=eligible_pair_ids,
+        max_pair_documents=args.max_probe_documents_per_pair,
+        seed=args.seed,
     )
     write_jsonl(args.output, prepared)
     args.mining_documents.parent.mkdir(parents=True, exist_ok=True)
@@ -373,7 +478,12 @@ def _prepare_command(args: argparse.Namespace) -> int:
     write_json(
         args.manifest,
         {
-            "schema_version": 1,
+            "schema_version": (
+                2
+                if args.min_source_pair_documents
+                or args.max_probe_documents_per_pair is not None
+                else 1
+            ),
             "selection_role": "base_failure_mining_only_never_training",
             "source": {"path": str(args.input), "sha256": sha256_file(args.input)},
             "document_split": {
@@ -385,6 +495,14 @@ def _prepare_command(args: argparse.Namespace) -> int:
                 "document_ids_sha256": sha256_file(args.mining_documents),
             },
             "pair_evidence": summary,
+            "source_pair_coverage": {
+                "minimum_documents": args.min_source_pair_documents,
+                "scorable_pairs": len(source_pair_documents),
+                "eligible_pairs": (
+                    len(eligible_pair_ids) if eligible_pair_ids is not None else None
+                ),
+                "role": "data coverage gate only; not a difficulty score or ranking",
+            },
             "output": {"path": str(args.output), "sha256": sha256_file(args.output)},
         },
     )
@@ -398,19 +516,22 @@ def _score_command(args: argparse.Namespace) -> int:
     all_pairs, selected = score_failure_predictions(
         read_jsonl(args.predictions),
         min_scorable_documents=args.min_scorable_documents,
+        min_failure_rate=args.min_failure_rate,
     )
     write_jsonl(args.all_pairs, all_pairs)
     write_jsonl(args.selected_pairs, selected)
     write_json(
         args.manifest,
         {
-            "schema_version": 1,
+            "schema_version": 2 if args.min_failure_rate > 0 else 1,
             "selection_rule": (
-                "expected target is present in the reference and absent from at least "
-                "one base no-term output, with the declared minimum scorable documents"
+                "expected target is present in the reference and absent from the "
+                "declared minimum share of base no-term outputs, measured once per "
+                "distinct document"
             ),
             "uses_frequency_or_token_saving_score": False,
             "min_scorable_documents": args.min_scorable_documents,
+            "min_document_failure_rate": args.min_failure_rate,
             "predictions": {
                 "path": str(args.predictions),
                 "sha256": sha256_file(args.predictions),
@@ -421,6 +542,9 @@ def _score_command(args: argparse.Namespace) -> int:
             ),
             "selected_failure_rates": _distribution(
                 [float(row["failure_rate"]) for row in selected]
+            ),
+            "selected_document_failure_rates": _distribution(
+                [float(row["document_failure_rate"]) for row in selected]
             ),
             "outputs": {
                 "all_pairs": {
@@ -508,6 +632,8 @@ def _parser() -> argparse.ArgumentParser:
     prepare.add_argument("--mining-documents", type=Path, required=True)
     prepare.add_argument("--mining-document-ratio", type=float, default=0.15)
     prepare.add_argument("--min-pair-documents", type=int, default=3)
+    prepare.add_argument("--min-source-pair-documents", type=int, default=0)
+    prepare.add_argument("--max-probe-documents-per-pair", type=int)
     prepare.add_argument("--seed", default="failure-mining-v1")
     prepare.set_defaults(handler=_prepare_command)
 
@@ -517,6 +643,7 @@ def _parser() -> argparse.ArgumentParser:
     score.add_argument("--selected-pairs", type=Path, required=True)
     score.add_argument("--manifest", type=Path, required=True)
     score.add_argument("--min-scorable-documents", type=int, default=3)
+    score.add_argument("--min-failure-rate", type=float, default=0.0)
     score.set_defaults(handler=_score_command)
 
     build = commands.add_parser("build")

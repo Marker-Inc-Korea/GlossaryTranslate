@@ -93,6 +93,14 @@ glossaryrag translate \
 남깁니다. 자세한 내용은 [토크나이저·임베딩 적응 보고서](reports/tokenizer-embedding-qwen3-30b-a3b-pilot.md)와
 [실험 절차](experiments/tokenizer_embedding/README.md)를 참고하십시오.
 
+후속 문맥형 임베딩+DoRA 실험은 공개 UN 번역 430,880건을 사용해 Qwen3-30B-A3B와
+Gemma 4 31B를 비교합니다. 기존 빈도 기반 tier-64에서는 Qwen이 2단계 학습 후 용어
+품질 기준을 통과하지 못했고, Gemma는 학습 전 초기화 진단에서 중단되었습니다. 다음
+단계는 각 모델의 용어별 기본 번역을 별도로 측정하여, 최소 5개 문서 중 40% 이상에서
+정답 기대어를 누락한 용어만 어려운 용어로 선정합니다. 자세한 결과와 절차는
+[스케일 실험 보고서](reports/contextual-dora-scaled-tier64.md)와
+[문맥형 DoRA 실험 절차](experiments/contextual_dora/README.md)를 참고하십시오.
+
 ## 운영 원칙
 
 - 용어사전은 모델 가중치와 분리하여 독립적으로 갱신합니다.

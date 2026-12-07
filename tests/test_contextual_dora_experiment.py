@@ -27,6 +27,7 @@ from experiments.contextual_dora.common import (
 from experiments.contextual_dora.failure_mining import (
     build_selected_contexts,
     choose_mining_documents,
+    pair_document_coverage,
     pair_id,
     prepare_mining_rows,
     score_failure_predictions,
@@ -178,6 +179,102 @@ def test_failure_selection_requires_base_omission_not_frequency() -> None:
     ]
     assert selected[0]["failed_rows"] == 1
     assert selected[0]["scored_documents"] == 3
+
+
+def test_failure_mining_v2_applies_coverage_gate_and_one_probe_per_document() -> None:
+    rows = []
+    for document_index in range(6):
+        for row_index in range(2):
+            rows.append(
+                _failure_context(
+                    f"row-{document_index}-{row_index}",
+                    f"doc-{document_index}",
+                )
+            )
+    coverage = pair_document_coverage(rows)
+    expected_pair = pair_id(
+        "English", "Spanish", "source term", "target term"
+    )
+
+    assert coverage == {expected_pair: 6}
+
+    prepared, summary = prepare_mining_rows(
+        rows,
+        mining_documents={f"doc-{index}" for index in range(6)},
+        min_pair_documents=5,
+        eligible_pair_ids={expected_pair},
+        max_pair_documents=5,
+        seed="v2-test",
+    )
+    prepared_again, _ = prepare_mining_rows(
+        reversed(rows),
+        mining_documents={f"doc-{index}" for index in range(6)},
+        min_pair_documents=5,
+        eligible_pair_ids={expected_pair},
+        max_pair_documents=5,
+        seed="v2-test",
+    )
+
+    assert len(prepared) == 5
+    assert len({row["document_id"] for row in prepared}) == 5
+    assert summary["pair_document_probes"] == 5
+    assert summary["one_representative_row_per_pair_document"] is True
+    assert {row["id"] for row in prepared} == {row["id"] for row in prepared_again}
+
+
+def test_failure_selection_v2_requires_five_documents_and_forty_percent() -> None:
+    selected_term = _term("difficult source", "required target")
+    below_threshold_term = _term("easier source", "expected target")
+    insufficient_term = _term("short source", "short target")
+    rows = []
+    for index in range(5):
+        for term, prefix, failures in (
+            (selected_term, "selected", 2),
+            (below_threshold_term, "below", 1),
+        ):
+            rows.append(
+                {
+                    **_failure_context(
+                        f"{prefix}-{index}",
+                        f"{prefix}-doc-{index}",
+                        source=term["source"],
+                        target=term["target"],
+                        terms=[term],
+                    ),
+                    "reference": term["target"],
+                    "prediction": (
+                        "a paraphrase" if index < failures else term["target"]
+                    ),
+                }
+            )
+    for index in range(4):
+        rows.append(
+            {
+                **_failure_context(
+                    f"short-{index}",
+                    f"short-doc-{index}",
+                    source=insufficient_term["source"],
+                    target=insufficient_term["target"],
+                    terms=[insufficient_term],
+                ),
+                "reference": insufficient_term["target"],
+                "prediction": "a paraphrase",
+            }
+        )
+
+    all_pairs, selected = score_failure_predictions(
+        rows,
+        min_scorable_documents=5,
+        min_failure_rate=0.4,
+    )
+
+    assert len(all_pairs) == 3
+    assert [row["pair_id"] for row in selected] == [
+        pair_id(
+            "English", "Spanish", "difficult source", "required target"
+        )
+    ]
+    assert selected[0]["document_failure_rate"] == pytest.approx(0.4)
 
 
 def test_selected_context_split_excludes_mining_documents() -> None:

@@ -168,9 +168,12 @@ selected new-token embeddings and self-attention q/k/v/o DoRA for pinned Qwen3-3
 and Gemma 4 31B checkpoints. Its first TICO-only Qwen GPU run stopped before training
 at the declared initialization gate. A separate scaled-data preflight now provides
 430,880 public UN training rows, complete nested 64/128/256/512 tiers for both models,
-and model-specific CPU tokenizer/sequence validation. No scaled GPU quality result is
-claimed. See the
-[scaled contextual DoRA preflight](reports/contextual-dora-scaled-data-preflight.md) and
+and model-specific CPU tokenizer/sequence validation. In the scaled tier-64 run, Qwen
+completed the capped two-stage training but failed its post-training term-quality
+gate; Gemma failed the pre-training initialization diagnostic. The next data stage
+therefore selects model-specific hard terms only after at least five base/no-term
+document probes and a 40% expected-target omission rate. See the
+[scaled contextual DoRA report](reports/contextual-dora-scaled-tier64.md) and
 [experiment instructions](experiments/contextual_dora/README.md).
 
 For production planning, see the

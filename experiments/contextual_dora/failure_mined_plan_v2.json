@@ -1,0 +1,87 @@
+{
+  "schema_version": 2,
+  "scope": "model-specific hard-term selection from deterministic base no-term omissions before tokenizer adaptation",
+  "supersedes_selection_rule_in": "experiments/contextual_dora/failure_mined_plan.json",
+  "predecessor_preservation": "The v1 failure-mining artifacts, embedding-only pilot, and frequency-selected contextual DoRA results remain unchanged.",
+  "source": {
+    "contexts": "data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl",
+    "manifest": "results/contextual-dora-scaled/data-manifests/unpc-v1-contexts.json",
+    "fixed_tico_wmt_test_used_for_selection": false
+  },
+  "candidate_coverage_gate": {
+    "minimum_source_documents_per_pair": 30,
+    "purpose": "Exclude pairs that cannot supply enough independent contexts; this is not a difficulty score or ranking.",
+    "frequency_score": false,
+    "token_saving_score": false
+  },
+  "mining_split": {
+    "source_split": "UN train documents only",
+    "document_ratio": 0.15,
+    "document_assignment": "exact lowest SHA-256 sample with seed failure-mining-v2",
+    "annotated_rows_only": true,
+    "minimum_scorable_documents_per_pair": 5,
+    "maximum_probe_documents_per_pair": 10,
+    "probe_unit": "one deterministic representative translation row per pair and document",
+    "never_used_for_training_validation_or_test": true
+  },
+  "selection": {
+    "rule": "Select a term pair only when the expected target is in every scored reference and at least 40% of distinct-document base no-term outputs omit it.",
+    "minimum_document_failure_rate": 0.4,
+    "frequency_score": false,
+    "document_frequency_score": false,
+    "token_saving_score": false,
+    "model_specific": true,
+    "models": ["qwen3-30b-a3b", "gemma4-31b"]
+  },
+  "selected_context_data": {
+    "source": "all remaining UN documents containing a selected model-specific pair",
+    "document_split": {"train": 0.8, "validation": 0.1, "test": 0.1},
+    "mining_document_overlap": 0,
+    "split_document_overlap": 0
+  },
+  "data_sufficiency_gate": {
+    "minimum_train_rows": 25000,
+    "minimum_train_ready_pairs": 32,
+    "train_ready_pair": {
+      "minimum_train_rows": 50,
+      "minimum_train_documents": 30,
+      "minimum_validation_documents": 5,
+      "minimum_test_documents": 5
+    },
+    "on_failure": "Acquire an additional licensed, document-grouped public parallel source before training; do not replace failed terms with frequency-selected terms."
+  },
+  "inference": {
+    "mode": "no_term",
+    "variant": "base",
+    "deterministic": true,
+    "max_new_tokens": 512,
+    "max_context_tokens": 32768,
+    "seed": 17,
+    "gpu_execution": "Slurm only",
+    "minimum_total_gpu_memory_gib": 90,
+    "minimum_free_gpu_memory_gib": 88,
+    "model_jobs_run_sequentially": true
+  },
+  "artifacts": {
+    "root": "results/contextual-dora-failure-mined-v2",
+    "committed_input_aggregate": "experiments/contextual_dora/failure_mining_input_v2.json",
+    "mining_input": "results/contextual-dora-failure-mined-v2/mining/input.jsonl",
+    "mining_documents": "results/contextual-dora-failure-mined-v2/mining/documents.txt",
+    "model_predictions": "results/contextual-dora-failure-mined-v2/mining/{model_key}/base.predictions.jsonl",
+    "selected_pairs": "results/contextual-dora-failure-mined-v2/mining/{model_key}/selected_pairs.jsonl",
+    "selected_data": "results/contextual-dora-failure-mined-v2/data/{model_key}",
+    "slurm_script": "experiments/slurm/run_failure_mining_base_v2.sbatch",
+    "dependent_finalize_script": "experiments/slurm/run_failure_mining_finalize_v2.sbatch"
+  },
+  "stop_conditions": [
+    "dirty tracked Git tree",
+    "CUDA outside Slurm",
+    "less than 88 GiB free on the Slurm-assigned GPU",
+    "input or manifest hash mismatch",
+    "missing expected target in reference",
+    "incomplete or duplicate base predictions",
+    "any mining document in train, validation, or test",
+    "any document overlap across train, validation, and test",
+    "fewer than 25000 training rows or fewer than 32 train-ready pairs"
+  ]
+}

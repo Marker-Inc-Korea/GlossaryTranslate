@@ -1,0 +1,49 @@
+{
+  "schema_version": 2,
+  "generated_by": "python -m experiments.contextual_dora.failure_mining prepare",
+  "selection_role": "base_failure_mining_only_never_training",
+  "source": {
+    "path": "data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl",
+    "sha256": "9e8ed5deab27ae95b9f342f72d052dd4c0eca328e0d3ac58e1eab956613a25ce"
+  },
+  "document_split": {
+    "method": "exact lowest SHA-256 document sample",
+    "seed": "failure-mining-v2",
+    "ratio": 0.15,
+    "training_documents": 8775,
+    "mining_documents": 1317,
+    "document_ids_sha256": "20894bc160c4e0ee6819baa75b6fbfa7707b9adcd28c87da02382df05a86e70d"
+  },
+  "source_pair_coverage": {
+    "scorable_pairs": 2085,
+    "minimum_documents": 30,
+    "eligible_pairs": 333,
+    "role": "data coverage gate only; not a difficulty score or ranking"
+  },
+  "pair_evidence": {
+    "eligible_pairs": 300,
+    "minimum_scorable_documents": 5,
+    "maximum_probe_documents": 10,
+    "one_representative_row_per_pair_document": true,
+    "pair_document_probes": 2702,
+    "inference_rows": 2554,
+    "terms_missing_from_reference": 0,
+    "directions": {
+      "English->Russian": 323,
+      "English->Simplified Chinese": 800,
+      "English->Spanish": 635,
+      "Simplified Chinese->English": 796
+    }
+  },
+  "selection_threshold": {
+    "minimum_scorable_documents": 5,
+    "minimum_document_failure_rate": 0.4,
+    "model_specific": true
+  },
+  "ignored_outputs": {
+    "input": "results/contextual-dora-failure-mined-v2/mining/input.jsonl",
+    "input_sha256": "8c589c919c5109a56f6680f4c7f63dfeaef5fd2be805bab15bac3f68f5462740",
+    "mining_documents": "results/contextual-dora-failure-mined-v2/mining/documents.txt"
+  },
+  "redistributed": false
+}

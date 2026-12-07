@@ -119,10 +119,20 @@ expansion rules in
 ## Model-specific base-failure successor
 
 The completed frequency-selected scaled pilot remains unchanged. Its successor uses
-only model-specific base failures to select semantic term pairs: the expected target
-must occur in the reference and be absent from a deterministic `base`/`no_term`
-prediction. Frequency and token-saving scores do not make a pair eligible. The exact
-protocol and data sufficiency gate are fixed in `failure_mined_plan.json`.
+only model-specific base failures to select semantic term pairs. The original
+one-failure v1 declaration and ignored input are preserved, but that selection rule
+was superseded before adaptation by `failure_mined_plan_v2.json`.
+
+The v2 protocol has two separate tests:
+
+1. **Data coverage:** a pair must have scorable references in at least 30 distinct UN
+   training documents. This does not establish model difficulty or rank the pair.
+2. **Model difficulty:** from the fixed 15% mining holdout, score one deterministic
+   representative row in 5--10 distinct documents. Select the pair only if at least
+   40% of those base outputs omit the expected target.
+
+Frequency, document frequency, character length, and token-saving scores cannot
+select or rank hard terms. Qwen and Gemma are scored independently.
 
 Prepare a mining-only 15% document sample from the UN training split. These documents
 are permanently excluded from later training, validation, and test data:
@@ -130,32 +140,38 @@ are permanently excluded from later training, validation, and test data:
 ```bash
 python -m experiments.contextual_dora.failure_mining prepare \
   --input data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl \
-  --output results/contextual-dora-failure-mined/mining/input.jsonl \
-  --manifest results/contextual-dora-failure-mined/mining/manifest.json \
-  --mining-documents results/contextual-dora-failure-mined/mining/documents.txt \
+  --output results/contextual-dora-failure-mined-v2/mining/input.jsonl \
+  --manifest results/contextual-dora-failure-mined-v2/mining/manifest.json \
+  --mining-documents results/contextual-dora-failure-mined-v2/mining/documents.txt \
   --mining-document-ratio 0.15 \
-  --min-pair-documents 3
+  --min-source-pair-documents 30 \
+  --min-pair-documents 5 \
+  --max-probe-documents-per-pair 10 \
+  --seed failure-mining-v2
 ```
 
-After committing the code, plan, and aggregate input manifest, run each pinned base
-model separately under Slurm:
+After committing the code, v2 plan, and aggregate input manifest, run each pinned base
+model separately and sequentially under Slurm. The script stops before loading the
+model unless at least 88 GiB is free on the assigned GPU:
 
 ```bash
 sbatch --export=ALL,PROJECT_DIR="$PWD",MODEL_KEY=qwen3-30b-a3b \
-  experiments/slurm/run_failure_mining_base.sbatch
+  experiments/slurm/run_failure_mining_base_v2.sbatch
+# Submit Gemma only after the Qwen job has left the GPU.
 sbatch --export=ALL,PROJECT_DIR="$PWD",MODEL_KEY=gemma4-31b \
-  experiments/slurm/run_failure_mining_base.sbatch
+  experiments/slurm/run_failure_mining_base_v2.sbatch
 ```
 
-Score each model's predictions. A pair is selected after at least three scorable
-mining documents when one or more base outputs omit the expected target:
+Score each model's predictions with the predeclared repeated-failure rule:
 
 ```bash
 python -m experiments.contextual_dora.failure_mining score \
-  --predictions results/contextual-dora-failure-mined/mining/qwen3-30b-a3b/base.predictions.jsonl \
-  --all-pairs results/contextual-dora-failure-mined/mining/qwen3-30b-a3b/all_pairs.jsonl \
-  --selected-pairs results/contextual-dora-failure-mined/mining/qwen3-30b-a3b/selected_pairs.jsonl \
-  --manifest results/contextual-dora-failure-mined/mining/qwen3-30b-a3b/selection_manifest.json
+  --predictions results/contextual-dora-failure-mined-v2/mining/qwen3-30b-a3b/base.predictions.jsonl \
+  --all-pairs results/contextual-dora-failure-mined-v2/mining/qwen3-30b-a3b/all_pairs.jsonl \
+  --selected-pairs results/contextual-dora-failure-mined-v2/mining/qwen3-30b-a3b/selected_pairs.jsonl \
+  --manifest results/contextual-dora-failure-mined-v2/mining/qwen3-30b-a3b/selection_manifest.json \
+  --min-scorable-documents 5 \
+  --min-failure-rate 0.4
 ```
 
 Finally, collect all non-mining contexts containing selected pairs and split whole
@@ -165,9 +181,10 @@ pairs for the other:
 ```bash
 python -m experiments.contextual_dora.failure_mining build \
   --input data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl \
-  --selected-pairs results/contextual-dora-failure-mined/mining/qwen3-30b-a3b/selected_pairs.jsonl \
-  --mining-documents results/contextual-dora-failure-mined/mining/documents.txt \
-  --output-dir results/contextual-dora-failure-mined/data/qwen3-30b-a3b
+  --selected-pairs results/contextual-dora-failure-mined-v2/mining/qwen3-30b-a3b/selected_pairs.jsonl \
+  --mining-documents results/contextual-dora-failure-mined-v2/mining/documents.txt \
+  --output-dir results/contextual-dora-failure-mined-v2/data/qwen3-30b-a3b \
+  --seed failure-selected-data-v2
 ```
 
 Do not start tokenizer expansion or adaptation training until the generated data
@@ -175,10 +192,10 @@ manifest passes the declared row and per-pair coverage gate. If it fails, add a
 licensed document-grouped public parallel source rather than filling the tier with
 frequency-only terms.
 
-The `score` and `build` commands can be chained automatically after each successful
-GPU mining job with `experiments/slurm/run_failure_mining_finalize.sbatch` and an
-`afterok` Slurm dependency. A failed GPU job therefore cannot produce a partial or
-misleading selected dataset.
+The `score` and `build` commands can be chained after each successful GPU mining job
+with `experiments/slurm/run_failure_mining_finalize_v2.sbatch` and an `afterok` Slurm
+dependency. A failed GPU job therefore cannot produce a partial or misleading
+selected dataset.
 
 ## Scaled public-data successor
 
