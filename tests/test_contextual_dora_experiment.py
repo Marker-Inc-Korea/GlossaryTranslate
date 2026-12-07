@@ -24,6 +24,14 @@ from experiments.contextual_dora.common import (
     count_literal,
     text_fingerprint,
 )
+from experiments.contextual_dora.failure_mining import (
+    build_selected_contexts,
+    choose_mining_documents,
+    pair_id,
+    prepare_mining_rows,
+    score_failure_predictions,
+    split_for_document,
+)
 from experiments.contextual_dora.modeling import (
     attention_target_names,
     load_model_spec,
@@ -76,6 +84,142 @@ def test_literal_count_protects_ascii_word_boundaries() -> None:
     assert count_literal("central bank and CENTRAL BANK", "central bank") == 2
     assert count_literal("central banking", "central bank") == 0
     assert count_literal("xrate rate ratey", "rate") == 1
+
+
+def _term(source: str = "source term", target: str = "target term") -> dict:
+    return {
+        "source": source,
+        "target": target,
+        "source_lang": "English",
+        "target_lang": "Spanish",
+    }
+
+
+def _failure_context(
+    row_id: str,
+    document_id: str,
+    *,
+    source: str = "A source term appears.",
+    target: str = "A target term appears.",
+    split: str = "train",
+    terms: list[dict] | None = None,
+) -> dict:
+    return {
+        **_context(row_id, document_id, source, target, split=split),
+        "source_lang": "English",
+        "target_lang": "Spanish",
+        "proper_terms": terms if terms is not None else [_term()],
+    }
+
+
+def test_failure_mining_uses_exact_document_sample_and_pair_evidence() -> None:
+    documents = [f"doc-{index}" for index in range(10)]
+    selected = choose_mining_documents(documents, ratio=0.3, salt="seed")
+
+    assert len(selected) == 3
+    assert selected == choose_mining_documents(documents, ratio=0.3, salt="seed")
+
+    rows = [
+        _failure_context(str(index), document_id)
+        for index, document_id in enumerate(sorted(selected))
+    ]
+    rows.append(_failure_context("outside", "not-mined"))
+    prepared, summary = prepare_mining_rows(
+        rows,
+        mining_documents=selected,
+        min_pair_documents=3,
+    )
+
+    assert len(prepared) == 3
+    assert summary["eligible_pairs"] == 1
+    assert all(row["selection_role"] == "base_failure_mining_only" for row in prepared)
+
+
+def test_failure_selection_requires_base_omission_not_frequency() -> None:
+    failed_term = _term("rare source", "required target")
+    familiar_term = _term("common source", "common target")
+    rows = []
+    for index in range(3):
+        rows.append(
+            {
+                **_failure_context(
+                    f"rare-{index}",
+                    f"rare-doc-{index}",
+                    source="rare source",
+                    target="required target",
+                    terms=[failed_term],
+                ),
+                "reference": "required target",
+                "prediction": "a paraphrase" if index == 0 else "required target",
+            }
+        )
+    for index in range(20):
+        rows.append(
+            {
+                **_failure_context(
+                    f"common-{index}",
+                    f"common-doc-{index}",
+                    source="common source",
+                    target="common target",
+                    terms=[familiar_term],
+                ),
+                "reference": "common target",
+                "prediction": "common target",
+            }
+        )
+
+    all_pairs, selected = score_failure_predictions(
+        rows, min_scorable_documents=3
+    )
+
+    assert len(all_pairs) == 2
+    assert [row["pair_id"] for row in selected] == [
+        pair_id("English", "Spanish", "rare source", "required target")
+    ]
+    assert selected[0]["failed_rows"] == 1
+    assert selected[0]["scored_documents"] == 3
+
+
+def test_selected_context_split_excludes_mining_documents() -> None:
+    selected_id = pair_id("English", "Spanish", "source term", "target term")
+    documents_by_split = {}
+    candidate = 0
+    while set(documents_by_split) != {"train", "validation", "test"}:
+        document_id = f"candidate-{candidate}"
+        split = split_for_document(
+            document_id,
+            salt="split-seed",
+            validation_ratio=0.2,
+            test_ratio=0.2,
+        )
+        documents_by_split.setdefault(split, document_id)
+        candidate += 1
+    rows = [
+        _failure_context(split, document_id)
+        for split, document_id in documents_by_split.items()
+    ]
+    rows.append(_failure_context("mining", "mining-document"))
+
+    by_split, summary = build_selected_contexts(
+        rows,
+        selected_pair_ids={selected_id},
+        excluded_document_ids={"mining-document"},
+        split_salt="split-seed",
+        validation_ratio=0.2,
+        test_ratio=0.2,
+    )
+
+    assert {split: len(values) for split, values in by_split.items()} == {
+        "train": 1,
+        "validation": 1,
+        "test": 1,
+    }
+    assert sum(summary["rows"].values()) == 3
+    assert all(
+        row["document_id"] != "mining-document"
+        for values in by_split.values()
+        for row in values
+    )
 
 
 def test_candidate_analysis_counts_frequency_documents_and_sides() -> None:

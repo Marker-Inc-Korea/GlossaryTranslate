@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "scope": "model-specific term selection from base no-term failures before any new tokenizer training",
+  "predecessor_preservation": "Existing embedding-only and scaled contextual DoRA inputs, outputs, and reports remain unchanged.",
+  "source": {
+    "contexts": "data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl",
+    "manifest": "results/contextual-dora-scaled/data-manifests/unpc-v1-contexts.json",
+    "fixed_tico_wmt_test_used_for_selection": false
+  },
+  "mining_split": {
+    "source_split": "UN train documents only",
+    "document_ratio": 0.15,
+    "document_assignment": "exact lowest SHA-256 sample with seed failure-mining-v1",
+    "annotated_rows_only": true,
+    "minimum_scorable_documents_per_pair": 3,
+    "never_used_for_training_validation_or_test": true
+  },
+  "selection": {
+    "rule": "Select a term pair when its expected target is present in the reference and absent from at least one base no-term output, after the minimum document evidence is met.",
+    "frequency_score": false,
+    "document_frequency_score": false,
+    "token_saving_score": false,
+    "model_specific": true,
+    "models": ["qwen3-30b-a3b", "gemma4-31b"]
+  },
+  "selected_context_data": {
+    "source": "all remaining UN documents containing a selected model-specific pair",
+    "document_split": {"train": 0.8, "validation": 0.1, "test": 0.1},
+    "mining_document_overlap": 0,
+    "split_document_overlap": 0
+  },
+  "data_sufficiency_gate": {
+    "minimum_train_rows": 25000,
+    "minimum_train_ready_pairs": 32,
+    "train_ready_pair": {
+      "minimum_train_rows": 50,
+      "minimum_train_documents": 30,
+      "minimum_validation_documents": 5,
+      "minimum_test_documents": 5
+    },
+    "on_failure": "Acquire an additional licensed, document-grouped public parallel source before training; do not replace failed terms with frequency-selected terms."
+  },
+  "inference": {
+    "mode": "no_term",
+    "variant": "base",
+    "deterministic": true,
+    "max_new_tokens": 512,
+    "max_context_tokens": 32768,
+    "seed": 17,
+    "gpu_execution": "Slurm only"
+  },
+  "artifacts": {
+    "root": "results/contextual-dora-failure-mined",
+    "committed_input_aggregate": "experiments/contextual_dora/failure_mining_input.json",
+    "mining_input": "results/contextual-dora-failure-mined/mining/input.jsonl",
+    "mining_documents": "results/contextual-dora-failure-mined/mining/documents.txt",
+    "model_predictions": "results/contextual-dora-failure-mined/mining/{model_key}/base.predictions.jsonl",
+    "selected_pairs": "results/contextual-dora-failure-mined/mining/{model_key}/selected_pairs.jsonl",
+    "selected_data": "results/contextual-dora-failure-mined/data/{model_key}",
+    "slurm_script": "experiments/slurm/run_failure_mining_base.sbatch"
+  },
+  "stop_conditions": [
+    "dirty tracked Git tree",
+    "CUDA outside Slurm",
+    "input or manifest hash mismatch",
+    "missing expected target in reference",
+    "incomplete or duplicate base predictions",
+    "any mining document in train, validation, or test",
+    "any document overlap across train, validation, and test"
+  ]
+}

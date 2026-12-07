@@ -116,6 +116,65 @@ Do not submit the 128/256/512 tiers until the 64-token run satisfies the stop an
 expansion rules in
 [`REFERENCE_METHOD_HANDOFF.md`](../tokenizer_embedding/REFERENCE_METHOD_HANDOFF.md).
 
+## Model-specific base-failure successor
+
+The completed frequency-selected scaled pilot remains unchanged. Its successor uses
+only model-specific base failures to select semantic term pairs: the expected target
+must occur in the reference and be absent from a deterministic `base`/`no_term`
+prediction. Frequency and token-saving scores do not make a pair eligible. The exact
+protocol and data sufficiency gate are fixed in `failure_mined_plan.json`.
+
+Prepare a mining-only 15% document sample from the UN training split. These documents
+are permanently excluded from later training, validation, and test data:
+
+```bash
+python -m experiments.contextual_dora.failure_mining prepare \
+  --input data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl \
+  --output results/contextual-dora-failure-mined/mining/input.jsonl \
+  --manifest results/contextual-dora-failure-mined/mining/manifest.json \
+  --mining-documents results/contextual-dora-failure-mined/mining/documents.txt \
+  --mining-document-ratio 0.15 \
+  --min-pair-documents 3
+```
+
+After committing the code, plan, and aggregate input manifest, run each pinned base
+model separately under Slurm:
+
+```bash
+sbatch --export=ALL,PROJECT_DIR="$PWD",MODEL_KEY=qwen3-30b-a3b \
+  experiments/slurm/run_failure_mining_base.sbatch
+sbatch --export=ALL,PROJECT_DIR="$PWD",MODEL_KEY=gemma4-31b \
+  experiments/slurm/run_failure_mining_base.sbatch
+```
+
+Score each model's predictions. A pair is selected after at least three scorable
+mining documents when one or more base outputs omit the expected target:
+
+```bash
+python -m experiments.contextual_dora.failure_mining score \
+  --predictions results/contextual-dora-failure-mined/mining/qwen3-30b-a3b/base.predictions.jsonl \
+  --all-pairs results/contextual-dora-failure-mined/mining/qwen3-30b-a3b/all_pairs.jsonl \
+  --selected-pairs results/contextual-dora-failure-mined/mining/qwen3-30b-a3b/selected_pairs.jsonl \
+  --manifest results/contextual-dora-failure-mined/mining/qwen3-30b-a3b/selection_manifest.json
+```
+
+Finally, collect all non-mining contexts containing selected pairs and split whole
+documents 80/10/10. Repeat with the Gemma paths; never reuse one model's selected
+pairs for the other:
+
+```bash
+python -m experiments.contextual_dora.failure_mining build \
+  --input data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl \
+  --selected-pairs results/contextual-dora-failure-mined/mining/qwen3-30b-a3b/selected_pairs.jsonl \
+  --mining-documents results/contextual-dora-failure-mined/mining/documents.txt \
+  --output-dir results/contextual-dora-failure-mined/data/qwen3-30b-a3b
+```
+
+Do not start tokenizer expansion or adaptation training until the generated data
+manifest passes the declared row and per-pair coverage gate. If it fails, add a
+licensed document-grouped public parallel source rather than filling the tier with
+frequency-only terms.
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any

@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "generated_by": "python -m experiments.contextual_dora.failure_mining prepare",
+  "selection_role": "base_failure_mining_only_never_training",
+  "source": {
+    "path": "data/processed/contextual-dora-scaled/unpc-v1-contexts.jsonl",
+    "sha256": "9e8ed5deab27ae95b9f342f72d052dd4c0eca328e0d3ac58e1eab956613a25ce"
+  },
+  "document_split": {
+    "method": "exact lowest SHA-256 document sample",
+    "seed": "failure-mining-v1",
+    "ratio": 0.15,
+    "training_documents": 8775,
+    "mining_documents": 1317
+  },
+  "pair_evidence": {
+    "rows_before_pair_evidence_filter": 11379,
+    "rows": 10914,
+    "eligible_pairs": 444,
+    "min_pair_documents": 3,
+    "terms_missing_from_reference": 0,
+    "directions": {
+      "English->Russian": 1079,
+      "English->Simplified Chinese": 3361,
+      "English->Spanish": 3185,
+      "Simplified Chinese->English": 3289
+    }
+  },
+  "ignored_outputs": {
+    "input": "results/contextual-dora-failure-mined/mining/input.jsonl",
+    "input_sha256": "3e7908b09f5c7acc856f0f975288241d7252a049f963dfe9184866aee824f124",
+    "mining_documents": "results/contextual-dora-failure-mined/mining/documents.txt"
+  },
+  "redistributed": false
+}

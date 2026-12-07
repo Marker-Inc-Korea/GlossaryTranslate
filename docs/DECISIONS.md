@@ -187,3 +187,37 @@ inputs. Only source URLs, terms, hashes, procedures, and aggregate statistics ar
 committed. The Thesaurus is limited to non-commercial use with acknowledgement, so no
 derived term list, training text, adapter, or model artifact from this experiment is a
 general Apache-2.0 release artifact.
+
+## 14. Select adaptation terms only from model-specific base failures
+
+**Date:** 2026-12-07
+
+**Decision:** Preserve the completed frequency-selected scaled pilot and create a new
+failure-mined successor. A term pair is selected only when its expected target occurs
+in the reference but is absent from at least one deterministic `base`/`no_term`
+prediction after the pair has at least three scorable mining documents. Frequency,
+document frequency, character length, and token-saving scores do not select or rank
+the semantic term pairs.
+
+**Model boundary:** Qwen3-30B-A3B and Gemma 4 receive separate base predictions and
+therefore separate selected term-pair sets. Tokenizer fragmentation may later decide
+whether a selected source or target surface needs a new token, but it cannot make a
+non-failing term eligible.
+
+**Data boundary:** Select an exact deterministic 15% sample of UN training documents
+for failure mining and never reuse those documents for training, validation, or test.
+After model-specific terms are selected, collect every remaining UN context containing
+those pairs and split by whole document into 80% train, 10% validation, and 10% test.
+The fixed TICO/WMT evaluation set remains unopened and ineligible for selection.
+
+**Sufficiency gate:** Do not begin adaptation training unless the selected context set
+contains at least 25,000 training rows and 32 train-ready pairs. A train-ready pair has
+at least 50 training rows across 30 training documents and at least five validation
+and five test documents. If the gate fails, add a separately licensed,
+document-grouped public parallel source; do not backfill the tier with frequency-only
+terms.
+
+**Execution:** Base model generation is deterministic and Slurm-only. Raw source,
+reference, term strings, predictions, selected pairs, and derived datasets remain in
+ignored paths. Commit only code, immutable model revisions, declared paths, hashes,
+procedures, and aggregate reports.

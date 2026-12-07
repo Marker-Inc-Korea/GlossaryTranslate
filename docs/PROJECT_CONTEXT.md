@@ -70,8 +70,17 @@ A separately declared scaled successor now uses 430,880 public UN translation ro
 4,500 validation rows, and independent UN Thesaurus terms. Both model tokenizers have
 complete nested 64/128/256/512 tiers. The tier-64 SFT minimum is 71 contexts across 55
 documents per token, and CPU round-trip/sequence checks passed for both exact pilot
-inputs. No scaled GPU quality result is claimed yet. See
-`reports/contextual-dora-scaled-data-preflight.md`.
+inputs. Qwen completed the capped two-stage run but failed the post-training term
+quality gate; Gemma failed the initialization diagnostic before training. See
+`reports/contextual-dora-scaled-tier64.md`.
+
+The completed frequency-selected scaled pilot is followed by a separately named
+failure-mined data stage. It reserves 15% of UN training documents for deterministic
+base/no-term inference and selects a semantic term pair only when the reference
+contains its expected target but the model output omits it. Qwen and Gemma receive
+independent selected pair sets. Mining documents can never enter the derived
+train/validation/test data, and no adaptation training begins until the declared data
+coverage gate passes. See `experiments/contextual_dora/failure_mined_plan.json`.
 
 ## Public data and licenses
 
@@ -108,8 +117,8 @@ inputs. No scaled GPU quality result is claimed yet. See
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Run the scaled contextual embedding + DoRA 64-token Slurm pilot one model at a
-   time; do not expand tiers until the declared validation and fixed-test gates pass.
+6. Complete model-specific base-failure mining and its selected-context data gate
+   before submitting any new tokenizer or DoRA training run.
 
 ## Starting a new OMX session
 
