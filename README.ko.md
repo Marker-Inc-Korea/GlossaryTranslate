@@ -97,8 +97,11 @@ glossaryrag translate \
 Gemma 4 31B를 비교합니다. 기존 빈도 기반 tier-64에서는 Qwen이 2단계 학습 후 용어
 품질 기준을 통과하지 못했고, Gemma는 학습 전 초기화 진단에서 중단되었습니다. 다음
 단계는 각 모델의 용어별 기본 번역을 별도로 측정하여, 최소 5개 문서 중 40% 이상에서
-정답 기대어를 누락한 용어만 어려운 용어로 선정합니다. 자세한 결과와 절차는
+정답 기대어를 누락한 용어만 어려운 용어로 선정합니다. 이 단계에서 Qwen 69쌍,
+Gemma 55쌍이 선정됐지만, 두 모델 모두 사전 선언한 학습 문맥 25,000건 기준에
+미달하여 후속 학습은 제출하지 않았습니다. 자세한 결과와 절차는
 [스케일 실험 보고서](reports/contextual-dora-scaled-tier64.md)와
+[실패 기반 용어 선정 보고서](reports/contextual-dora-failure-mined-v2.md),
 [문맥형 DoRA 실험 절차](experiments/contextual_dora/README.md)를 참고하십시오.
 
 ## 운영 원칙

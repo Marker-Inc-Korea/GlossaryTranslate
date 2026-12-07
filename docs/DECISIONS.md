@@ -251,3 +251,24 @@ model's selected contexts only after its prediction job succeeds. Use fixed four
 greedy-inference batches whose membership does not change when a partial run resumes,
 and honor every EOS token declared by the pinned model revision's generation config.
 The existing 25,000-row and 32-train-ready-pair data gate remains unchanged.
+
+## 16. Do not train after the failure-mined v2 data gate failed
+
+**Date:** 2026-12-08
+
+**Decision:** Preserve the completed model-specific mining outputs and do not submit
+tokenizer expansion or DoRA training from the current UN-only selected contexts.
+Qwen selected 69 hard pairs and produced 8,390 training rows with 38 train-ready
+pairs. Gemma selected 55 hard pairs and produced 6,525 training rows with 28
+train-ready pairs. Both fail the declared requirement of 25,000 training rows and 32
+train-ready pairs.
+
+**Next data boundary:** Acquire a separately licensed, document-grouped public
+parallel source, exclude fixed-test overlaps, and collect only contexts containing the
+already selected model-specific pairs with the expected target in the reference. Do
+not rerank with frequency, backfill non-failing terms, relax the gate, or use one
+model's selected set for the other.
+
+**Evidence:** `reports/contextual-dora-failure-mined-v2.md` and
+`experiments/contextual_dora/failure_mining_result_v2.json`. Raw terms, predictions,
+and sentence text remain ignored.

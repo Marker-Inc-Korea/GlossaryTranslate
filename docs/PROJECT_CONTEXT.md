@@ -85,6 +85,12 @@ training begins until the declared data coverage gate passes. The earlier one-fa
 v1 declaration remains preserved but is superseded by
 `experiments/contextual_dora/failure_mined_plan_v2.json`.
 
+The v2 mining run is complete for both models. Qwen selected 69 hard pairs and
+produced 8,390 training contexts with 38 train-ready pairs; Gemma selected 55 and
+produced 6,525 contexts with 28 train-ready pairs. Both failed the predeclared
+25,000-row and 32-pair data gate, so no adaptation training was submitted. See
+`reports/contextual-dora-failure-mined-v2.md`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
@@ -120,8 +126,9 @@ v1 declaration remains preserved but is superseded by
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Complete model-specific base-failure mining and its selected-context data gate
-   before submitting any new tokenizer or DoRA training run.
+6. Add a separately licensed, document-grouped public parallel source for the already
+   selected model-specific hard pairs; rerun the data gate before any tokenizer or
+   DoRA training submission.
 
 ## Starting a new OMX session
 

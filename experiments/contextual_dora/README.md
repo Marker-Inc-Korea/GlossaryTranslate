@@ -199,6 +199,15 @@ with `experiments/slurm/run_failure_mining_finalize_v2.sbatch` and an `afterok` 
 dependency. A failed GPU job therefore cannot produce a partial or misleading
 selected dataset.
 
+### Current v2 result
+
+The final Qwen and Gemma jobs completed, but neither selected-context dataset passed
+the training gate. Qwen selected 69 pairs and produced 8,390 train rows with 38
+train-ready pairs. Gemma selected 55 pairs and produced 6,525 train rows with 28
+train-ready pairs. No tokenizer or DoRA training was submitted. Add a separately
+licensed, document-grouped public parallel source for these already selected pairs
+before rerunning the gate. See `reports/contextual-dora-failure-mined-v2.md`.
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any

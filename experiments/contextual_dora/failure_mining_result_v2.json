@@ -1,0 +1,78 @@
+{
+  "schema_version": 2,
+  "status": "DATA_GATE_FAIL_NO_TRAINING",
+  "source_commit": "13edb451cb9bd04ca3766b89c49203d965547969",
+  "plan_sha256": "d8db739f308d0ce8ccb45af3865a0ec10e1211c0edac61581831998ffbba815c",
+  "input_declaration_sha256": "846922fc92e0e9491afd32d54dc533b36aa262a205d4e31b04af298ebc968d9e",
+  "context_source_sha256": "9e8ed5deab27ae95b9f342f72d052dd4c0eca328e0d3ac58e1eab956613a25ce",
+  "mining_input_sha256": "8c589c919c5109a56f6680f4c7f63dfeaef5fd2be805bab15bac3f68f5462740",
+  "candidate_funnel": {
+    "scorable_pairs": 2085,
+    "pairs_with_at_least_30_source_documents": 333,
+    "pairs_with_5_to_10_mining_document_probes": 300,
+    "inference_rows_per_model": 2554,
+    "pair_document_probes_per_model": 2702
+  },
+  "models": {
+    "qwen3-30b-a3b": {
+      "model_revision": "Qwen/Qwen3-30B-A3B@ad44e777bcd18fa416d9da3bd8f70d33ebb85d39",
+      "slurm_jobs": {"prediction": 16073, "finalize": 16074},
+      "selected_pairs": 69,
+      "selected_pairs_by_direction": {
+        "English->Russian": 12,
+        "English->Simplified Chinese": 26,
+        "English->Spanish": 9,
+        "Simplified Chinese->English": 22
+      },
+      "selected_document_failure_rate": {"min": 0.4, "median": 0.75, "max": 1.0},
+      "rows": {"train": 8390, "validation": 1016, "test": 1676},
+      "documents": {"train": 2460, "validation": 306, "test": 329},
+      "term_annotations": {"train": 8574, "validation": 1040, "test": 1732},
+      "train_ready_pairs": 38,
+      "data_sufficiency": "FAIL",
+      "runtime_seconds": 3907.1417009830475,
+      "gpu_peak_gib": 57.67229080200195,
+      "artifacts": {
+        "predictions_sha256": "ae323ff4853fe4ab478acce6534eaa4c854ecb3394b345b920c8d8751a13898c",
+        "prediction_manifest_sha256": "c955a7a18a292d469255614fb2b6bdf3453cec1b8a554c1ece0bd2536e3973cf",
+        "selected_pairs_sha256": "6da656234e3dd5bec867665af30697bf2dedae096827c23e988de7a3735d2a7d",
+        "selection_manifest_sha256": "89ea1a70c40f50bb552ad6138e9339bb855fe1b238115ffbbafebd4e75e3c36b",
+        "data_manifest_sha256": "ecb03863f716fcd4739414e8d6a7c947ba0f75332e64fce7d9870f6577cf80ab"
+      }
+    },
+    "gemma4-31b": {
+      "model_revision": "google/gemma-4-31B-it@842da3794eaa0b77d5f08bae87a17459d91ff475",
+      "slurm_jobs": {"prediction": 16075, "finalize": 16076},
+      "selected_pairs": 55,
+      "selected_pairs_by_direction": {
+        "English->Russian": 9,
+        "English->Simplified Chinese": 23,
+        "English->Spanish": 7,
+        "Simplified Chinese->English": 16
+      },
+      "selected_document_failure_rate": {"min": 0.4, "median": 0.8333333333333334, "max": 1.0},
+      "rows": {"train": 6525, "validation": 800, "test": 1303},
+      "documents": {"train": 2054, "validation": 239, "test": 271},
+      "term_annotations": {"train": 6614, "validation": 808, "test": 1330},
+      "train_ready_pairs": 28,
+      "data_sufficiency": "FAIL",
+      "runtime_seconds": 5104.320502281189,
+      "gpu_peak_gib": 60.92363882064819,
+      "artifacts": {
+        "predictions_sha256": "71aaceb9510e4c3cf47ad222bd3dc729a627cb5a6651ec6470f022ffed695f2f",
+        "prediction_manifest_sha256": "11824da99666c5f3b97cf63c6eb5a363abc93965b7a30044bde7ae4c7fdce4b8",
+        "selected_pairs_sha256": "0f5082417ca7844ab3f28cc0f404162a5122d09d49af405c7c6d9917284d09be",
+        "selection_manifest_sha256": "52f52d4e57ba21ecfde8178ee5def2f4409475ebd13db3f1515cb52a349b784f",
+        "data_manifest_sha256": "5952dbb108f473173454bffcbe49e06f351c7ac26d7d8c82d4979ca59e28edc8"
+      }
+    }
+  },
+  "model_pair_sets": {"intersection": 45, "union": 79},
+  "gate": {
+    "minimum_train_rows": 25000,
+    "minimum_train_ready_pairs": 32,
+    "training_submitted": false,
+    "next_action": "Add a separately licensed, document-grouped public parallel source and collect only contexts containing the already selected model-specific pairs."
+  },
+  "raw_text_redistributed": false
+}

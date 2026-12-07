@@ -172,8 +172,11 @@ and model-specific CPU tokenizer/sequence validation. In the scaled tier-64 run,
 completed the capped two-stage training but failed its post-training term-quality
 gate; Gemma failed the pre-training initialization diagnostic. The next data stage
 therefore selects model-specific hard terms only after at least five base/no-term
-document probes and a 40% expected-target omission rate. See the
-[scaled contextual DoRA report](reports/contextual-dora-scaled-tier64.md) and
+document probes and a 40% expected-target omission rate. That stage selected 69 Qwen
+pairs and 55 Gemma pairs, but both UN-only context sets failed the predeclared
+25,000-row data gate, so no new adaptation training was submitted. See the
+[scaled contextual DoRA report](reports/contextual-dora-scaled-tier64.md),
+[failure-mining v2 report](reports/contextual-dora-failure-mined-v2.md), and
 [experiment instructions](experiments/contextual_dora/README.md).
 
 For production planning, see the
