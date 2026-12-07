@@ -47,7 +47,8 @@
     "max_new_tokens": 512,
     "max_context_tokens": 32768,
     "seed": 17,
-    "gpu_execution": "Slurm only"
+    "gpu_execution": "Slurm only",
+    "slurm_memory": "100G; prior matching model runs peaked below 66 GiB RSS"
   },
   "artifacts": {
     "root": "results/contextual-dora-failure-mined",

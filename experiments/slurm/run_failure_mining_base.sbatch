@@ -3,7 +3,7 @@
 #SBATCH --partition=batch
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=16
-#SBATCH --mem=240G
+#SBATCH --mem=100G
 #SBATCH --time=7-00:00:00
 #SBATCH --output=logs/glossaryrag-failure-mine-%j.log
 
