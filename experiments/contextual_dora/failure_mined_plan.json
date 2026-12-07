@@ -58,7 +58,8 @@
     "model_predictions": "results/contextual-dora-failure-mined/mining/{model_key}/base.predictions.jsonl",
     "selected_pairs": "results/contextual-dora-failure-mined/mining/{model_key}/selected_pairs.jsonl",
     "selected_data": "results/contextual-dora-failure-mined/data/{model_key}",
-    "slurm_script": "experiments/slurm/run_failure_mining_base.sbatch"
+    "slurm_script": "experiments/slurm/run_failure_mining_base.sbatch",
+    "dependent_finalize_script": "experiments/slurm/run_failure_mining_finalize.sbatch"
   },
   "stop_conditions": [
     "dirty tracked Git tree",

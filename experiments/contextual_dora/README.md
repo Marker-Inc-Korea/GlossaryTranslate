@@ -175,6 +175,11 @@ manifest passes the declared row and per-pair coverage gate. If it fails, add a
 licensed document-grouped public parallel source rather than filling the tier with
 frequency-only terms.
 
+The `score` and `build` commands can be chained automatically after each successful
+GPU mining job with `experiments/slurm/run_failure_mining_finalize.sbatch` and an
+`afterok` Slurm dependency. A failed GPU job therefore cannot produce a partial or
+misleading selected dataset.
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any
