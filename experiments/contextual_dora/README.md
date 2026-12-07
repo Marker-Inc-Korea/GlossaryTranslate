@@ -153,7 +153,8 @@ python -m experiments.contextual_dora.failure_mining prepare \
 After committing the code, v2 plan, and aggregate input manifest, run each pinned base
 model separately and sequentially under Slurm. The script stops before loading the
 model unless at least 88 GiB is free on the assigned GPU. Greedy inference uses fixed
-four-row batches; resuming skips completed outputs without changing batch membership:
+four-row batches and every EOS token from the pinned model's generation config;
+resuming skips completed outputs without changing batch membership:
 
 ```bash
 sbatch --export=ALL,PROJECT_DIR="$PWD",MODEL_KEY=qwen3-30b-a3b \

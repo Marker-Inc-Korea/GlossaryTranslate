@@ -49,6 +49,11 @@ assert manifest["output"]["sha256"] == predictions_hash
 assert manifest["decoding"]["mode"] == "no_term"
 assert manifest["decoding"]["do_sample"] is False
 assert manifest["decoding"]["batch_size"] == 4
+expected_eos = {
+    "qwen3-30b-a3b": [151645, 151643],
+    "gemma4-31b": [1, 106, 50],
+}
+assert manifest["decoding"]["eos_token_ids"] == expected_eos[model_key]
 print("FAILURE_MINING_V2_PREDICTIONS_PASS", manifest["rows"])
 PY
 

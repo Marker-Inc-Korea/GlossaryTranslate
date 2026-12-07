@@ -41,6 +41,7 @@ from experiments.contextual_dora.modeling import (
 )
 from experiments.contextual_dora.predict_base_failures import (
     completion_length,
+    eos_token_ids,
     fixed_batches,
 )
 from experiments.contextual_dora.prepare_contexts import (
@@ -285,7 +286,9 @@ def test_failure_prediction_batches_stay_fixed_for_resume() -> None:
     rows = list(range(10))
 
     assert fixed_batches(rows, 4) == [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]]
-    assert completion_length(_FakeTokenIds([10, 11, 2, 2]), 2) == 3
+    assert eos_token_ids(2) == [2]
+    assert eos_token_ids([1, 106, 50]) == [1, 106, 50]
+    assert completion_length(_FakeTokenIds([10, 106, 2, 2]), [1, 106, 50]) == 2
     assert completion_length(_FakeTokenIds([10, 11]), 2) == 2
 
 

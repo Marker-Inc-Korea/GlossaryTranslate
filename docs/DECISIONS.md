@@ -248,5 +248,6 @@ and Gemma still receive separate predictions and selected pair sets.
 **Execution:** Run the two model jobs sequentially, require at least 88 GiB free on
 the Slurm-assigned approximately 96 GiB GPU before model loading, and finalize a
 model's selected contexts only after its prediction job succeeds. Use fixed four-row
-greedy-inference batches whose membership does not change when a partial run resumes.
+greedy-inference batches whose membership does not change when a partial run resumes,
+and honor every EOS token declared by the pinned model revision's generation config.
 The existing 25,000-row and 32-train-ready-pair data gate remains unchanged.

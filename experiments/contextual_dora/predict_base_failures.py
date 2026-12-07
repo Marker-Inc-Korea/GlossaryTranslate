@@ -60,10 +60,23 @@ def fixed_batches(rows: list[Any], batch_size: int) -> list[list[Any]]:
     return [rows[start : start + batch_size] for start in range(0, len(rows), batch_size)]
 
 
-def completion_length(token_ids: Any, eos_token_id: int | None) -> int:
+def eos_token_ids(value: int | list[int] | tuple[int, ...] | None) -> list[int]:
+    if value is None:
+        return []
+    if isinstance(value, int):
+        return [value]
+    return [int(token_id) for token_id in value]
+
+
+def completion_length(
+    token_ids: Any,
+    stop_token_ids: int | list[int] | tuple[int, ...] | None,
+) -> int:
     values = [int(value) for value in token_ids.tolist()]
-    if eos_token_id is not None and eos_token_id in values:
-        return values.index(eos_token_id) + 1
+    stop_ids = set(eos_token_ids(stop_token_ids))
+    for index, token_id in enumerate(values):
+        if token_id in stop_ids:
+            return index + 1
     return len(values)
 
 
@@ -98,6 +111,12 @@ def main() -> int:
     tokenizer.padding_side = "left"
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
+    generation_eos_token_id = model.generation_config.eos_token_id
+    if generation_eos_token_id is None:
+        generation_eos_token_id = tokenizer.eos_token_id
+    generation_eos_token_ids = eos_token_ids(generation_eos_token_id)
+    if not generation_eos_token_ids:
+        raise RuntimeError("the pinned model has no generation EOS token")
     device = model.get_input_embeddings().weight.device
     builder = PromptBuilder()
     started_at = time.time()
@@ -142,7 +161,7 @@ def main() -> int:
                 max_new_tokens=args.max_new_tokens,
                 do_sample=False,
                 pad_token_id=tokenizer.pad_token_id,
-                eos_token_id=tokenizer.eos_token_id,
+                eos_token_id=generation_eos_token_id,
             )
         torch.cuda.synchronize()
         batch_elapsed = time.perf_counter() - generated_at
@@ -172,7 +191,7 @@ def main() -> int:
                     "model_revision": spec["revision"],
                     "prompt_tokens": token_count,
                     "completion_tokens": completion_length(
-                        completion_ids, tokenizer.eos_token_id
+                        completion_ids, generation_eos_token_id
                     ),
                     "batch_size": len(batch),
                     "elapsed_seconds": batch_elapsed / len(batch),
@@ -211,6 +230,7 @@ def main() -> int:
                 "max_new_tokens": args.max_new_tokens,
                 "max_context_tokens": args.max_context_tokens,
                 "batch_size": args.batch_size,
+                "eos_token_ids": generation_eos_token_ids,
                 "seed": args.seed,
                 "mode": "no_term",
             },

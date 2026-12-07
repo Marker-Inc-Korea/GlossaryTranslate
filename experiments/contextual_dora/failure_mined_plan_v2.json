@@ -58,6 +58,11 @@
     "max_context_tokens": 32768,
     "batch_size": 4,
     "batch_assignment": "fixed contiguous input order; completed rows do not change resume-time batch membership",
+    "eos_token_ids": {
+      "source": "the pinned model revision's generation_config.json",
+      "qwen3-30b-a3b": [151645, 151643],
+      "gemma4-31b": [1, 106, 50]
+    },
     "seed": 17,
     "gpu_execution": "Slurm only",
     "minimum_total_gpu_memory_gib": 90,
