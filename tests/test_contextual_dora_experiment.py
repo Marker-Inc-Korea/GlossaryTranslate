@@ -12,6 +12,9 @@ from experiments.contextual_dora.audit_full_un_terms import (
     build_pair_inventory,
 )
 from experiments.contextual_dora.build_failure_sft import build_failure_sft
+from experiments.contextual_dora.build_full_failure_mining_input import (
+    build_failure_mining_input,
+)
 from experiments.contextual_dora.build_scaled_sft import build_scaled_sft
 from experiments.contextual_dora.build_sft import build_sft_rows
 from experiments.contextual_dora.candidate_analysis import (
@@ -972,6 +975,80 @@ def test_full_un_audit_starts_from_termbase_and_keeps_independent_probes(
     assert by_source["bank"]["source_rows"] == 0
     assert len(probes) == 1
     assert len(probes[0]["proper_terms"]) == 1
+
+
+def test_full_failure_input_applies_coverage_only_and_exact_probe_count(
+    tmp_path: Path,
+) -> None:
+    pair_rows = [
+        {
+            "pair_id": "eligible",
+            "source": "central bank",
+            "target": "banco central",
+            "source_lang": "English",
+            "target_lang": "Spanish",
+        },
+        {
+            "pair_id": "low-coverage",
+            "source": "policy",
+            "target": "política",
+            "source_lang": "English",
+            "target_lang": "Spanish",
+        },
+    ]
+    inventory = tmp_path / "inventory.jsonl"
+    inventory.write_text(
+        "".join(json.dumps(row) + "\n" for row in pair_rows), encoding="utf-8"
+    )
+    coverage = tmp_path / "coverage.jsonl"
+    coverage.write_text(
+        json.dumps({"pair_id": "eligible", "reference_documents": 75})
+        + "\n"
+        + json.dumps({"pair_id": "low-coverage", "reference_documents": 74})
+        + "\n",
+        encoding="utf-8",
+    )
+    probes = tmp_path / "probes.jsonl"
+    probe_rows = []
+    for index in range(2):
+        probe_rows.append(
+            {
+                "id": f"row-{index}",
+                "document_id": f"doc-{index}",
+                "source_lang": "English",
+                "target_lang": "Spanish",
+                "source": "A central bank makes policy.",
+                "target": "Un banco central formula política.",
+                "proper_terms": pair_rows,
+            }
+        )
+    probes.write_text(
+        "".join(json.dumps(row) + "\n" for row in probe_rows), encoding="utf-8"
+    )
+
+    manifest = build_failure_mining_input(
+        inventory_path=inventory,
+        coverage_path=coverage,
+        probe_candidates_path=probes,
+        output_path=tmp_path / "input.jsonl",
+        eligible_pairs_path=tmp_path / "eligible.jsonl",
+        mining_documents_path=tmp_path / "documents.txt",
+        manifest_path=tmp_path / "manifest.json",
+        minimum_reference_documents=75,
+        required_probe_documents=2,
+    )
+    output_rows = [
+        json.loads(line)
+        for line in (tmp_path / "input.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+
+    assert manifest["coverage_filter"]["eligible_pairs"] == 1
+    assert manifest["probes"]["pair_document_probes"] == 2
+    assert manifest["semantic_difficulty_used"] is False
+    assert all(
+        [term["pair_id"] for term in row["proper_terms"]] == ["eligible"]
+        for row in output_rows
+    )
 
 
 @pytest.mark.parametrize(

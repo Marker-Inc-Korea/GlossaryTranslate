@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "selection_role": "base_failure_mining_only_never_training",
+  "source_audit": {
+    "slurm_job_id": "16143",
+    "aligned_rows": 11365709,
+    "pair_inventory": 6161,
+    "pairs_with_reference_matches": 4399,
+    "summary_sha256": "7b9eb6b6654fd355473888367c8f4f6d762257b51405151128217d5a75a1ce5a",
+    "coverage_sha256": "220d5d030fd764afa2d9d9d3ba4369ebea8e74232df92632382d0d81e29412e2"
+  },
+  "coverage_filter": {
+    "minimum_reference_documents": 75,
+    "eligible_pairs": 1385,
+    "frequency_or_token_saving_score": false
+  },
+  "probe_evidence": {
+    "required_documents_per_pair": 10,
+    "pair_document_probes": 13850,
+    "inference_rows": 13825,
+    "unique_documents": 4874,
+    "directions": {
+      "English->Russian": 2385,
+      "English->Simplified Chinese": 4272,
+      "English->Spanish": 2895,
+      "Simplified Chinese->English": 4273
+    }
+  },
+  "ignored_outputs": {
+    "input": "results/contextual-dora-failure-mined-v3/mining/input.jsonl",
+    "input_sha256": "c616c952b5e86d34ca0e2c0c9a1eb8684cd627c41e4cf769ae39a4148e3092b5",
+    "eligible_pairs": "results/contextual-dora-failure-mined-v3/mining/eligible-pairs.jsonl",
+    "eligible_pairs_sha256": "f3527d0a93929ad31c40e5fc9270e0dd1ec2ebca4ba1c7a02142718f14ad74ce",
+    "mining_documents": "results/contextual-dora-failure-mined-v3/mining/documents.txt",
+    "mining_documents_sha256": "624b0d36148c963ac3462506234400acb6ff1ae0ca1827c4508704aeba6cf4a6",
+    "manifest": "results/contextual-dora-failure-mined-v3/mining/manifest.json"
+  }
+}

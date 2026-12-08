@@ -1,0 +1,101 @@
+{
+  "schema_version": 3,
+  "scope": "model-specific hard-term selection from complete-termbase, document-supported, deterministic base/no-term omissions",
+  "predecessor_preservation": "All v1/v2 mining data, expanded contexts, candidates, model runs, and reports remain unchanged.",
+  "audit": {
+    "plan": "experiments/contextual_dora/term_scale_audit_plan_v3.json",
+    "slurm_job_id": "16143",
+    "aligned_rows": 11365709,
+    "pair_inventory": 6161,
+    "pairs_with_reference_matches": 4399
+  },
+  "candidate_coverage_gate": {
+    "minimum_reference_documents_per_pair": 75,
+    "eligible_pairs": 1385,
+    "reason": "Ten documents are reserved for difficulty inference, leaving at least 65 documents; an 80/10/10 split has expected support of 52/6.5/6.5 documents.",
+    "frequency_score": false,
+    "token_saving_score": false,
+    "difficulty_score": false
+  },
+  "mining_probes": {
+    "documents_per_pair": 10,
+    "pair_document_probes": 13850,
+    "inference_rows": 13825,
+    "unique_documents": 4874,
+    "probe_unit": "one deterministic representative aligned row per pair and document",
+    "never_used_for_training_validation_or_test": true
+  },
+  "selection": {
+    "rule": "Select a term pair only when the expected target is present in each of ten references and at least six distinct-document base/no-term outputs omit it.",
+    "minimum_scorable_documents": 10,
+    "minimum_failed_documents": 6,
+    "minimum_document_failure_rate": 0.6,
+    "frequency_score": false,
+    "document_frequency_score": false,
+    "token_saving_score": false,
+    "model_specific": true,
+    "models": ["qwen3-30b-a3b", "gemma4-31b"]
+  },
+  "projected_scale_not_a_quota": {
+    "basis": "observed v2 rates over 300 previously scored pairs",
+    "qwen3-30b-a3b_hard_pairs": 189,
+    "gemma4-31b_hard_pairs": 175,
+    "estimated_model_filtered_new_tokens": "approximately 388-468",
+    "fixed_pair_or_token_quota": false
+  },
+  "inference": {
+    "mode": "no_term",
+    "variant": "base",
+    "deterministic": true,
+    "max_new_tokens": 512,
+    "max_context_tokens": 32768,
+    "batch_size": 4,
+    "eos_token_ids": {
+      "source": "the pinned model revision's generation_config.json",
+      "qwen3-30b-a3b": [151645, 151643],
+      "gemma4-31b": [1, 106, 50]
+    },
+    "seed": 17,
+    "gpu_execution": "Slurm only",
+    "minimum_total_gpu_memory_gib": 90,
+    "minimum_free_gpu_memory_gib": 88,
+    "model_jobs_run_sequentially_when_only_one_safe_gpu_is_available": true,
+    "runtime_estimate_from_v2": {
+      "qwen3-30b-a3b_hours": 5.9,
+      "gemma4-31b_hours": 7.7
+    }
+  },
+  "next_data_stage": {
+    "source": "all remaining UN rows and separately declared Wikimedia rows containing each selected model-specific pair",
+    "document_split": {"train": 0.8, "validation": 0.1, "test": 0.1},
+    "minimum_train_rows": 25000,
+    "minimum_train_ready_pairs": 32,
+    "train_ready_pair": {
+      "minimum_train_rows": 50,
+      "minimum_train_documents": 30,
+      "minimum_validation_documents": 5,
+      "minimum_test_documents": 5
+    }
+  },
+  "artifacts": {
+    "root": "results/contextual-dora-failure-mined-v3",
+    "committed_input_aggregate": "experiments/contextual_dora/failure_mining_input_v3.json",
+    "mining_input": "results/contextual-dora-failure-mined-v3/mining/input.jsonl",
+    "mining_documents": "results/contextual-dora-failure-mined-v3/mining/documents.txt",
+    "model_predictions": "results/contextual-dora-failure-mined-v3/mining/{model_key}/base.predictions.jsonl",
+    "selected_pairs": "results/contextual-dora-failure-mined-v3/mining/{model_key}/selected_pairs.jsonl",
+    "slurm_script": "experiments/slurm/run_failure_mining_base_v3.sbatch",
+    "dependent_score_script": "experiments/slurm/run_failure_mining_score_v3.sbatch"
+  },
+  "stop_conditions": [
+    "dirty tracked Git tree",
+    "CUDA outside Slurm",
+    "Slurm-assigned GPU UUID differs from the submission-time required UUID",
+    "less than 88 GiB free on the Slurm-assigned GPU",
+    "input, aggregate, or plan hash mismatch",
+    "any pair without exactly ten distinct probe documents",
+    "missing expected target in a reference",
+    "incomplete or duplicate base predictions",
+    "any mining document in later train, validation, or test"
+  ]
+}
