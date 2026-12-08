@@ -64,9 +64,9 @@ PY
 import sys
 import torch
 
-required_uuid = sys.argv[1]
+required_uuid = sys.argv[1].removeprefix("GPU-").casefold()
 properties = torch.cuda.get_device_properties(0)
-assigned_uuid = properties.uuid
+assigned_uuid = str(properties.uuid).removeprefix("GPU-").casefold()
 free_bytes, total_bytes = torch.cuda.mem_get_info()
 free_gib = free_bytes / 1024**3
 total_gib = total_bytes / 1024**3
@@ -74,14 +74,16 @@ print(
     "SLURM_GPU_PREFLIGHT",
     {
         "name": properties.name,
-        "uuid": assigned_uuid,
+        "uuid": f"GPU-{assigned_uuid}",
         "free_gib": round(free_gib, 2),
         "total_gib": round(total_gib, 2),
     },
     flush=True,
 )
 if assigned_uuid != required_uuid:
-    raise SystemExit(f"assigned GPU {assigned_uuid} is not required GPU {required_uuid}")
+    raise SystemExit(
+        f"assigned GPU GPU-{assigned_uuid} is not required GPU GPU-{required_uuid}"
+    )
 if total_gib < 90:
     raise SystemExit("the declared BF16 run requires an approximately 96 GiB GPU")
 if free_gib < 88:
