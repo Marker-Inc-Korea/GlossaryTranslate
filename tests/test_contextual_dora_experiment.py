@@ -202,6 +202,82 @@ def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
     }
 
 
+def test_failure_sft_balances_a_capped_pilot_prefix() -> None:
+    tokens = ["Alpha", "Beta", "Gamma"]
+    focused_train = [
+        _failure_sft_context(
+            f"train-{token}-{index}",
+            "train",
+            f"doc-{token}-{index}",
+            f"{token} source {index}.",
+            f"{token} target {index}.",
+            token,
+            token,
+        )
+        for token in tokens
+        for index in range(3)
+    ]
+    validation = [
+        _failure_sft_context(
+            f"validation-{token}",
+            "validation",
+            f"validation-doc-{token}",
+            f"{token} validation source.",
+            f"{token} validation target.",
+            token,
+            token,
+        )
+        for token in tokens
+    ]
+    replay = [
+        {
+            "id": "replay",
+            "split": "train",
+            "document_id": focused_train[0]["document_id"],
+            "source_lang": "English",
+            "target_lang": "Spanish",
+            "source": "A general sentence.",
+            "target": "Una oración general.",
+        }
+    ]
+
+    rows = build_failure_sft(
+        focused_train,
+        replay,
+        validation,
+        tokens,
+        stage1_rows=9,
+        stage2_rows=1,
+        validation_count=3,
+        fixed_evaluation_hashes=set(),
+        seed=17,
+        pilot_prefix_rows=6,
+        pilot_min_contexts_per_token=2,
+    )
+
+    pilot = [row for row in rows if row["stage"] == "contextual"][:6]
+    counts = {
+        token: sum(token in row["matched_new_tokens"] for row in pilot)
+        for token in tokens
+    }
+    assert counts == {"Alpha": 2, "Beta": 2, "Gamma": 2}
+
+    with pytest.raises(ValueError, match="balanced pilot core needs"):
+        build_failure_sft(
+            focused_train,
+            replay,
+            validation,
+            tokens,
+            stage1_rows=9,
+            stage2_rows=1,
+            validation_count=3,
+            fixed_evaluation_hashes=set(),
+            seed=17,
+            pilot_prefix_rows=5,
+            pilot_min_contexts_per_token=2,
+        )
+
+
 def test_expanded_annotation_preserves_observed_token_casing() -> None:
     assert _matched_surface("The Central Bank responded.", "central bank") == "Central Bank"
 
@@ -652,6 +728,80 @@ def test_iter_opus_document_alignments_joins_multi_sentence_links(
             "xtargets": "1 2;1 2",
         }
     ]
+
+
+def test_iter_opus_document_alignments_accepts_empty_unlinked_group(
+    tmp_path: Path,
+) -> None:
+    source_archive = tmp_path / "en.zip"
+    target_archive = tmp_path / "es.zip"
+    with zipfile.ZipFile(source_archive, "w") as archive:
+        archive.writestr(
+            "UNPC/raw/en/1995/s/1995/292.xml",
+            '<TEI.2><text><body><s id="1:1">Source only.</s></body></text></TEI.2>',
+        )
+    with zipfile.ZipFile(target_archive, "w") as archive:
+        archive.writestr(
+            "UNPC/raw/es/1995/s/1995/292.xml",
+            "<TEI.2><text><body /></text></TEI.2>",
+        )
+    alignment = tmp_path / "en-es.xml.gz"
+    with gzip.open(alignment, "wt", encoding="utf-8") as handle:
+        handle.write(
+            '<cesAlign><linkGrp fromDoc="en/1995/s/1995/292.xml.gz" '
+            'toDoc="es/1995/s/1995/292.xml.gz"></linkGrp></cesAlign>'
+        )
+
+    rows = list(
+        iter_opus_document_alignments(
+            alignment_path=alignment,
+            source_archive_path=source_archive,
+            target_archive_path=target_archive,
+            corpus="UNPC",
+            expected_documents=1,
+            expected_alignment_pairs=0,
+        )
+    )
+
+    assert rows == []
+
+
+def test_iter_opus_document_alignments_accepts_unaligned_empty_side(
+    tmp_path: Path,
+) -> None:
+    source_archive = tmp_path / "en.zip"
+    target_archive = tmp_path / "es.zip"
+    with zipfile.ZipFile(source_archive, "w") as archive:
+        archive.writestr(
+            "UNPC/raw/en/doc.xml",
+            '<TEI.2><text><body><s id="1:1">Source only.</s></body></text></TEI.2>',
+        )
+    with zipfile.ZipFile(target_archive, "w") as archive:
+        archive.writestr(
+            "UNPC/raw/es/doc.xml",
+            "<TEI.2><text><body /></text></TEI.2>",
+        )
+    alignment = tmp_path / "en-es.xml.gz"
+    with gzip.open(alignment, "wt", encoding="utf-8") as handle:
+        handle.write(
+            '<cesAlign><linkGrp fromDoc="en/doc.xml.gz" '
+            'toDoc="es/doc.xml.gz"><link id="L1" '
+            'xtargets="1:1;" /></linkGrp></cesAlign>'
+        )
+
+    rows = list(
+        iter_opus_document_alignments(
+            alignment_path=alignment,
+            source_archive_path=source_archive,
+            target_archive_path=target_archive,
+            corpus="UNPC",
+            expected_documents=1,
+            expected_alignment_pairs=1,
+        )
+    )
+
+    assert rows[0]["source"] == "Source only."
+    assert rows[0]["target"] == ""
 
 
 def test_failure_context_expansion_builds_model_specific_ignored_data(
@@ -1736,6 +1886,11 @@ def test_failure_input_check_accepts_declared_non64_tier(tmp_path: Path) -> None
                     "config_sha256": sha256_file(validation)
                 },
                 "heldout_evaluation": {"config_sha256": sha256_file(heldout)},
+                "pilot_prefix": {
+                    "rows": 8_000,
+                    "required_min_contexts_per_token": 20,
+                    "observed_min_contexts_per_token": 20,
+                },
             }
         ),
         encoding="utf-8",
@@ -1749,6 +1904,11 @@ def test_failure_input_check_accepts_declared_non64_tier(tmp_path: Path) -> None
                 "sft": {"sha256": sha256_file(sft)},
                 "new_token_count": 128,
                 "new_tokens_observed_in_stage1": 128,
+                "selected": {"contextual": 8_000},
+                "stage1_context_coverage": {
+                    "required_min_per_token": 20,
+                    "observed": {"min": 20},
+                },
             }
         ),
         encoding="utf-8",
@@ -1767,10 +1927,13 @@ def test_failure_input_check_accepts_declared_non64_tier(tmp_path: Path) -> None
         expected_stage1_rows=50_000,
         expected_stage2_rows=10_000,
         expected_validation_rows=512,
+        expected_pilot_stage1_rows=8_000,
+        expected_min_stage1_contexts_per_token=20,
     )
 
     assert result["passed"] is True
     assert result["checks"]["tier_rows"] is True
+    assert result["checks"]["tokenization_observed_contexts"] is True
 
 
 def test_scaled_input_check_links_all_ignored_manifests(tmp_path: Path) -> None:

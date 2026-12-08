@@ -294,6 +294,24 @@ Raw UN, Wikimedia, and DGT text remains ignored and is never redistributed. Do n
 stage tokenizer expansion or DoRA training until both v4 manifests pass the unchanged
 scale gate and independent leak validation.
 
+The first v4 CPU attempt, job `16176`, stopped in the UNPC scan because the parser
+rejected an upstream zero-link document group whose Spanish TEI body was empty. That
+partial output is preserved separately and is not an accepted dataset. The parser now
+counts the declared group without inventing an aligned row, permits an empty side for
+an explicit `1-0`/`0-1` alignment, and still rejects every missing sentence that a
+non-empty alignment ID references. See
+`failure_mined_data_expansion_attempt_v4.json`.
+
+When the rerun passes, create model-specific 64/128/256/512 analyses from training
+annotations only and use the largest complete common tier without semantic backfill.
+The declared v4 pilot uses 256 tokens. Its complete SFT remains 302,774 contextual +
+128,106 replay rows, while the capped 8,000-row first stage is ordered so every token
+has at least 20 contextual rows before 2,000 DoRA-only replay rows. CPU tokenization
+and the GPU trainer independently enforce that exposure floor. Exact paths, stop
+conditions, and the two-model Slurm protocol are in
+`failure_mined_contextual_pilot_plan_v4.json` and
+`../slurm/run_contextual_dora_failure_mined_v4.sbatch`.
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any

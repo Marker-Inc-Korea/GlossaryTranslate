@@ -299,8 +299,10 @@ def _read_opus_document(
         if not sentence_id or sentence_id in sentences:
             raise ValueError(f"invalid OPUS sentence id in {member}")
         sentences[sentence_id] = normalize_text("".join(sentence.itertext()))
-    if not sentences:
-        raise ValueError(f"OPUS document has no sentences: {member}")
+    # Some upstream corpora retain a document shell for an unavailable
+    # translation. An empty sentence map is valid only while every alignment
+    # on that side also has an empty id list; _aligned_opus_text still raises
+    # if any link references a missing sentence.
     return sentences
 
 
@@ -339,6 +341,14 @@ def iter_opus_document_alignments(
             document_count += 1
             source_document = str(group.get("fromDoc") or "")
             target_document = str(group.get("toDoc") or "")
+            links = group.findall("link")
+            # OPUS UNPC includes declared document groups whose unavailable
+            # translation side is an empty TEI body and whose alignment group
+            # has no links. Count the group toward the upstream document total,
+            # but do not require sentence data that no alignment can reference.
+            if not links:
+                group.clear()
+                continue
             source_sentences = _read_opus_document(
                 source_archive,
                 corpus=corpus,
@@ -349,7 +359,7 @@ def iter_opus_document_alignments(
                 corpus=corpus,
                 document=target_document,
             )
-            for link in group.findall("link"):
+            for link in links:
                 alignment_count += 1
                 raw_targets = str(link.get("xtargets") or "")
                 sides = raw_targets.split(";")

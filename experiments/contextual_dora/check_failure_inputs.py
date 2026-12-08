@@ -23,6 +23,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--expected-stage1-rows", type=int, default=302_774)
     parser.add_argument("--expected-stage2-rows", type=int, default=128_106)
     parser.add_argument("--expected-validation-rows", type=int, default=4_500)
+    parser.add_argument("--expected-pilot-stage1-rows", type=int)
+    parser.add_argument("--expected-min-stage1-contexts-per-token", type=int)
     return parser
 
 
@@ -40,6 +42,8 @@ def check_failure_inputs(
     expected_stage1_rows: int = 302_774,
     expected_stage2_rows: int = 128_106,
     expected_validation_rows: int = 4_500,
+    expected_pilot_stage1_rows: int | None = None,
+    expected_min_stage1_contexts_per_token: int | None = None,
 ) -> dict[str, Any]:
     if expected_tier_size not in {64, 128, 256, 512}:
         raise ValueError(f"unsupported expected tier size: {expected_tier_size}")
@@ -100,6 +104,45 @@ def check_failure_inputs(
         == expected_tier_size,
     }
     failed = sorted(name for name, passed in checks.items() if not passed)
+    if (expected_pilot_stage1_rows is None) != (
+        expected_min_stage1_contexts_per_token is None
+    ):
+        raise ValueError("pilot row and per-token context expectations must be paired")
+    if expected_pilot_stage1_rows is not None:
+        if min(
+            expected_pilot_stage1_rows,
+            expected_min_stage1_contexts_per_token or 0,
+        ) < 1:
+            raise ValueError("pilot context expectations must be positive")
+        sft_pilot = sft.get("pilot_prefix") or {}
+        tokenization_coverage = tokenization.get("stage1_context_coverage") or {}
+        observed_distribution = tokenization_coverage.get("observed") or {}
+        pilot_checks = {
+            "sft_pilot_rows": sft_pilot.get("rows")
+            == expected_pilot_stage1_rows,
+            "sft_pilot_required_contexts": sft_pilot.get(
+                "required_min_contexts_per_token"
+            )
+            == expected_min_stage1_contexts_per_token,
+            "sft_pilot_observed_contexts": int(
+                sft_pilot.get("observed_min_contexts_per_token") or 0
+            )
+            >= int(expected_min_stage1_contexts_per_token or 0),
+            "tokenization_pilot_rows": tokenization.get("selected", {}).get(
+                "contextual"
+            )
+            == expected_pilot_stage1_rows,
+            "tokenization_required_contexts": tokenization_coverage.get(
+                "required_min_per_token"
+            )
+            == expected_min_stage1_contexts_per_token,
+            "tokenization_observed_contexts": int(
+                observed_distribution.get("min") or 0
+            )
+            >= int(expected_min_stage1_contexts_per_token or 0),
+        }
+        checks.update(pilot_checks)
+        failed = sorted(name for name, passed in checks.items() if not passed)
     if failed:
         raise ValueError(f"failure-mined input checks failed: {failed}")
     return {"passed": True, "checks": checks}
@@ -120,6 +163,10 @@ def main() -> int:
         expected_stage1_rows=args.expected_stage1_rows,
         expected_stage2_rows=args.expected_stage2_rows,
         expected_validation_rows=args.expected_validation_rows,
+        expected_pilot_stage1_rows=args.expected_pilot_stage1_rows,
+        expected_min_stage1_contexts_per_token=(
+            args.expected_min_stage1_contexts_per_token
+        ),
     )
     return 0
 

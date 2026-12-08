@@ -462,3 +462,36 @@ or DoRA GPU work unless independent validation reports zero split, mining,
 fixed-evaluation, and exact-duplicate overlap and both model-specific inputs pass the
 unchanged scale gate. The preserved v3 count, hash, integrity, and Slurm evidence is
 `experiments/contextual_dora/failure_mined_data_expansion_result_v3.json`.
+
+## 23. Count sparse OPUS document shells without inventing aligned text
+
+**Date:** 2026-12-09
+
+**Decision:** Treat an OPUS alignment `linkGrp` with no links as a declared document
+for upstream count validation, but do not require either raw document to contain a
+sentence. Also allow a raw document with an empty sentence map when every alignment
+on that side has an empty ID list, as in a legitimate `1-0` or `0-1` link. Continue
+to fail if any non-empty alignment ID refers to a missing sentence.
+
+**Reason:** The first v4 CPU attempt, Slurm job `16176`, reached the public UNPC
+English-Spanish pairwise source and stopped on an upstream Spanish TEI shell with an
+empty body. Its corresponding alignment group has exactly zero links. Rejecting that
+document would contradict the upstream declaration of 127,036 document groups;
+inventing text or dropping it from the document count would also make the integrity
+check inaccurate. The failed partial output remains ignored and preserved under a
+separate job-specific path.
+
+**Pilot exposure:** Keep the complete 430,880-row SFT declaration, but order the
+first capped stage deterministically so that a 256-token, 8,000-row pilot contains at
+least 20 distinct contextual rows for every selected token. Frequency, document
+frequency, fragmentation, and token saving only rank token surfaces after their
+semantic pair has passed the frozen 6-of-10 base-omission rule; they still cannot add
+or classify a difficult semantic term.
+
+**Execution:** CPU input validation must prove the balanced prefix and tokenizer
+round-trip before GPU submission. The GPU script then verifies the same exposure
+floor, the exact Slurm-assigned GPU UUID before CUDA initialization, trainable scope,
+first-step gradients, old-row immutability, and stage-2 new-row immutability. The
+attempt evidence and declared training paths are
+`experiments/contextual_dora/failure_mined_data_expansion_attempt_v4.json` and
+`experiments/contextual_dora/failure_mined_contextual_pilot_plan_v4.json`.

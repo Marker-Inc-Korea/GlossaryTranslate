@@ -44,6 +44,20 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--stage2-rows", type=int, default=128_106)
     parser.add_argument("--validation-rows", type=int, default=4_500)
     parser.add_argument("--eval-per-direction", type=int, default=100)
+    parser.add_argument(
+        "--pilot-prefix-rows",
+        type=int,
+        help=(
+            "order this many stage-1 contextual rows as the deterministic pilot "
+            "prefix; the full declared SFT size is unchanged"
+        ),
+    )
+    parser.add_argument(
+        "--pilot-min-contexts-per-token",
+        type=int,
+        default=1,
+        help="minimum contextual rows per tier token inside the pilot prefix",
+    )
     parser.add_argument("--seed", type=int, default=17)
     return parser
 
@@ -161,6 +175,70 @@ def _coverage_first(
     return prefix + rest
 
 
+def _balanced_coverage_first(
+    rows: list[dict[str, Any]],
+    tokens: list[str],
+    *,
+    seed: int,
+    purpose: str,
+    minimum_per_token: int,
+    prefix_rows: int | None,
+) -> list[dict[str, Any]]:
+    """Put a deterministic, balanced token-coverage set at the front.
+
+    The ordering changes only which examples a capped pilot sees. It does not
+    remove rows from the full SFT dataset. Each selected row must reduce at
+    least one token's current round deficit, so the balanced core contains at
+    most ``len(tokens) * minimum_per_token`` rows.
+    """
+    if minimum_per_token < 1:
+        raise ValueError("minimum pilot contexts per token must be positive")
+    if prefix_rows is not None and prefix_rows < 1:
+        raise ValueError("pilot prefix rows must be positive")
+    token_set = set(tokens)
+    ordered = sorted(
+        enumerate(rows),
+        key=lambda item: (
+            _stable_score(seed, str(item[1]["id"]), purpose),
+            str(item[1]["id"]),
+            item[0],
+        ),
+    )
+    selected_indices: set[int] = set()
+    selected: list[dict[str, Any]] = []
+    counts = Counter({token: 0 for token in tokens})
+    for required_count in range(1, minimum_per_token + 1):
+        for index, row in ordered:
+            if index in selected_indices:
+                continue
+            matched = token_set.intersection(row["matched_new_tokens"])
+            if not any(counts[token] < required_count for token in matched):
+                continue
+            selected_indices.add(index)
+            selected.append(row)
+            counts.update(matched)
+        missing = sorted(
+            token for token in tokens if counts[token] < required_count
+        )
+        if missing:
+            raise ValueError(
+                f"{len(missing)} tier tokens lack {required_count} {purpose} contexts"
+            )
+    remaining = [row for index, row in ordered if index not in selected_indices]
+    if prefix_rows is None:
+        return selected + remaining
+    if len(selected) > prefix_rows:
+        raise ValueError(
+            f"balanced pilot core needs {len(selected)} rows; prefix has {prefix_rows}"
+        )
+    if len(rows) < prefix_rows:
+        raise ValueError(
+            f"only {len(rows)} contextual rows; pilot prefix needs {prefix_rows}"
+        )
+    fill_count = prefix_rows - len(selected)
+    return selected + remaining[:fill_count] + remaining[fill_count:]
+
+
 def _direction(row: Mapping[str, Any]) -> str:
     source = str(row.get("source_lang") or "unknown").replace(" ", "-").casefold()
     target = str(row.get("target_lang") or "unknown").replace(" ", "-").casefold()
@@ -259,6 +337,8 @@ def build_failure_sft(
     validation_count: int,
     fixed_evaluation_hashes: set[str],
     seed: int,
+    pilot_prefix_rows: int | None = None,
+    pilot_min_contexts_per_token: int = 1,
 ) -> list[dict[str, Any]]:
     if stage1_rows < len(tokens) or stage2_rows < 1 or validation_count < len(tokens):
         raise ValueError("declared stage sizes cannot cover the complete token tier")
@@ -275,8 +355,15 @@ def build_failure_sft(
             continue
         used_bilingual.add(key)
         contextual.append(_sft_payload(row, matched, stage="contextual"))
-    contextual = _coverage_first(
-        contextual, tokens, seed=seed, purpose="stage1-contextual"
+    if pilot_prefix_rows is not None and pilot_prefix_rows > stage1_rows:
+        raise ValueError("pilot prefix cannot exceed the declared stage-1 rows")
+    contextual = _balanced_coverage_first(
+        contextual,
+        tokens,
+        seed=seed,
+        purpose="stage1-contextual",
+        minimum_per_token=pilot_min_contexts_per_token,
+        prefix_rows=pilot_prefix_rows,
     )
 
     patterns = _patterns(tokens)
@@ -412,6 +499,8 @@ def main() -> int:
         validation_count=args.validation_rows,
         fixed_evaluation_hashes=fixed_hashes,
         seed=args.seed,
+        pilot_prefix_rows=args.pilot_prefix_rows,
+        pilot_min_contexts_per_token=args.pilot_min_contexts_per_token,
     )
     write_jsonl(args.output, rows)
 
@@ -462,6 +551,28 @@ def main() -> int:
     if train_documents & (selected_validation_documents | selected_test_documents):
         raise SystemExit("SFT training document overlaps validation or test")
 
+    pilot_prefix = None
+    if args.pilot_prefix_rows is not None:
+        pilot_rows = [
+            row
+            for row in rows
+            if row["split"] == "train" and row["stage"] == "contextual"
+        ][: args.pilot_prefix_rows]
+        pilot_counts = Counter(
+            token for row in pilot_rows for token in row["matched_new_tokens"]
+        )
+        observed_minimum = min((pilot_counts[token] for token in tokens), default=0)
+        if observed_minimum < args.pilot_min_contexts_per_token:
+            raise SystemExit("balanced pilot prefix does not satisfy its context floor")
+        pilot_prefix = {
+            "rows": len(pilot_rows),
+            "required_min_contexts_per_token": args.pilot_min_contexts_per_token,
+            "observed_min_contexts_per_token": observed_minimum,
+            "observed_max_contexts_per_token": max(
+                (pilot_counts[token] for token in tokens), default=0
+            ),
+        }
+
     manifest = {
         "schema_version": 1,
         "method": "frozen failure-mined contextual SFT plus general UN replay",
@@ -478,6 +589,7 @@ def main() -> int:
         "min_train_documents_per_token": min(
             len(value) for value in train_token_documents.values()
         ),
+        "pilot_prefix": pilot_prefix,
         "assistant_only_loss": True,
         "evaluation_overlap_count": 0,
         "document_overlap_count": 0,

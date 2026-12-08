@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "attempt": {
+    "slurm_job_id": "16176",
+    "state": "FAILED",
+    "elapsed": "02:21:14",
+    "exit_code": "1:0",
+    "gpu_requested": false
+  },
+  "plan": {
+    "path": "experiments/contextual_dora/failure_mined_data_expansion_plan_v4.json",
+    "sha256": "f84dcd38d7e52844c1cb046ccd8df18e6f5f2c38d456bee4a937af342808e2ea"
+  },
+  "failure": {
+    "phase": "OPUS UNPC v1.0 English-Spanish pairwise scan",
+    "archive_member": "UNPC/raw/es/1995/s/1995/292.xml",
+    "archive_member_sha256": "1148e3c03be4acf71dd8d5030ab7144f7a30ba72ce1ff4ed693f24a9ee05bb89",
+    "archive_member_bytes": 3763,
+    "observed_structure": "TEI body has zero sentences and the corresponding alignment linkGrp has zero links",
+    "category": "valid sparse upstream document shell rejected by an overly strict parser"
+  },
+  "preservation": {
+    "ignored_partial_output": "results/contextual-dora-failure-mined-v4-expanded-failed-job16176",
+    "overwritten": false,
+    "accepted_as_data_result": false
+  },
+  "resolution": {
+    "document_count_policy": "count every declared linkGrp, including zero-link groups",
+    "empty_document_policy": "allow an empty sentence map only when no alignment id references that side",
+    "missing_sentence_policy": "remain a hard error when an alignment references an absent sentence id",
+    "rerun_required": true
+  }
+}

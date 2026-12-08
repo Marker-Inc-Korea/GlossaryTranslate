@@ -8,6 +8,7 @@ import os
 import platform
 import random
 import time
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -65,6 +66,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-stage1-examples", type=int)
     parser.add_argument("--max-stage2-examples", type=int)
     parser.add_argument("--max-validation-examples", type=int)
+    parser.add_argument("--min-stage1-contexts-per-token", type=int, default=1)
     return parser
 
 
@@ -392,6 +394,8 @@ def main() -> int:
         raise SystemExit(f"output directory is not empty: {args.output}")
     if args.gradient_accumulation < 1:
         raise SystemExit("--gradient-accumulation must be positive")
+    if args.min_stage1_contexts_per_token < 1:
+        raise SystemExit("--min-stage1-contexts-per-token must be positive")
 
     import peft
     import tokenizers
@@ -446,6 +450,7 @@ def main() -> int:
     )
     targets = attention_target_names(model)
     new_ids = [int(row["new_id"]) for row in plan]
+    tier_tokens = {str(row["token"]) for row in plan}
     trainable_token_indices = token_training_config(
         model,
         new_ids,
@@ -516,6 +521,21 @@ def main() -> int:
         raise SystemExit("no stage-1 train SFT examples")
     if args.two_stage and not stage2_examples:
         raise SystemExit("no stage-2 general replay examples")
+    stage1_context_counts = Counter({token: 0 for token in tier_tokens})
+    for row in stage1_rows:
+        stage1_context_counts.update(
+            tier_tokens.intersection(row.get("matched_new_tokens") or ())
+        )
+    underexposed = sorted(
+        token
+        for token, count in stage1_context_counts.items()
+        if count < args.min_stage1_contexts_per_token
+    )
+    if underexposed:
+        raise RuntimeError(
+            f"{len(underexposed)} selected tokens have fewer than "
+            f"{args.min_stage1_contexts_per_token} stage-1 contexts"
+        )
     new_id_set = set(new_ids)
     observed_new_ids = {
         token_id
@@ -659,6 +679,7 @@ def main() -> int:
             else None
         ),
         "validation_examples": len(validation_examples),
+        "min_stage1_contexts_per_token": min(stage1_context_counts.values()),
         "validation_loss_before": validation_loss_before,
         "validation_loss_after_stage1": validation_loss_after_stage1,
         "validation_loss_after": validation_loss_after,
@@ -700,6 +721,12 @@ def main() -> int:
             "max_stage1_examples": args.max_stage1_examples,
             "max_stage2_examples": args.max_stage2_examples,
             "max_validation_examples": args.max_validation_examples,
+            "required_min_stage1_contexts_per_token": (
+                args.min_stage1_contexts_per_token
+            ),
+            "observed_min_stage1_contexts_per_token": min(
+                stage1_context_counts.values()
+            ),
             "max_length": args.max_length,
             "gradient_accumulation": args.gradient_accumulation,
             "optimizer": "AdamW",

@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "scope": "256-token contextual embedding plus q/k/v/o DoRA validation for full-corpus 6-of-10 base-omission terms",
+  "predecessor": {
+    "selection_plan": "experiments/contextual_dora/failure_mined_plan_v3.json",
+    "qwen_selection_sha256": "19c0ed144b97048e2368b6a85cfbf7e09c7cc7b5b26f9c8ce215d451c8503fe0",
+    "gemma_selection_sha256": "0e4eece56417819d1507536c058fe2b3eec14b24e25c28f700b74490f69cd619",
+    "failed_v3_expansion": "experiments/contextual_dora/failure_mined_data_expansion_result_v3.json",
+    "v4_expansion_plan": "experiments/contextual_dora/failure_mined_data_expansion_plan_v4.json",
+    "preservation": "Every earlier embedding-only, scaled, failure-mined, and incomplete run remains unchanged under its original output path."
+  },
+  "semantic_selection": {
+    "criterion": "expected target appears in the reference but is absent from the deterministic base no-term output in at least 6 of 10 independent documents",
+    "difficulty_uses_frequency_or_token_saving": false,
+    "qwen_pairs": 315,
+    "gemma_pairs": 289,
+    "probe_documents_per_pair": 10
+  },
+  "data": {
+    "root": "results/contextual-dora-failure-mined-v4-expanded/data/{model_key}",
+    "manifest": "results/contextual-dora-failure-mined-v4-expanded/data/{model_key}/manifest.json",
+    "preflight": "results/contextual-dora-failure-mined-v4-expanded/data/{model_key}/preflight.json",
+    "sources": [
+      "United Nations Parallel Corpus v1.0 full six-way alignments",
+      "Wikimedia Content Translation 2026-12-04",
+      "DGT Translation Memory v2021 English-Spanish",
+      "UN Parallel Corpus v1.0 OPUS English-Spanish pairwise packaging"
+    ],
+    "minimum_train_rows": 430880,
+    "minimum_train_ready_pairs": 64,
+    "split": "document SHA-256 80/10/10 with the frozen v3 split seed",
+    "required_zero_overlap": [
+      "train/validation/test documents",
+      "failure-mining documents",
+      "failure-mining source fingerprints",
+      "fixed evaluation source fingerprints",
+      "exact bilingual rows"
+    ]
+  },
+  "candidate_analysis": {
+    "model_specific": true,
+    "tiers": [64, 128, 256, 512],
+    "training_tier": 256,
+    "largest_tier_policy": "Use 256 only when complete for both models; never backfill with a term outside the frozen base-omission selections.",
+    "score": "log1p(count) * (1 + token_saving) * sqrt(min(char_len, 12)) * side_bonus",
+    "difficulty_role_of_score": "none; frequency, document frequency, fragmentation, and token saving rank surfaces only after semantic pairs pass the 6-of-10 base-omission rule",
+    "min_frequency": 10,
+    "min_document_frequency": 10,
+    "tier_min_document_frequency": {
+      "64": 50,
+      "128": 30,
+      "256": 20,
+      "512": 10
+    },
+    "character_length": [2, 32],
+    "old_subtoken_count": [2, 16],
+    "counting": "training-split proper_terms annotations only",
+    "root": "results/contextual-dora-failure-mined-v4-expanded/candidates/{model_key}"
+  },
+  "sft": {
+    "stage1_contextual_rows": 302774,
+    "stage2_general_replay_rows": 128106,
+    "validation_rows": 4500,
+    "assistant_only_loss": true,
+    "balanced_pilot_prefix": {
+      "stage1_rows": 8000,
+      "minimum_context_rows_per_token": 20,
+      "reason": "The capped pilot must expose every one of the 256 tokens repeatedly rather than merely once; the full 430,880-row SFT remains intact."
+    },
+    "root": "results/contextual-dora-failure-mined-v4-expanded/sft/{model_key}",
+    "data": "results/contextual-dora-failure-mined-v4-expanded/sft/{model_key}/tier-256.jsonl",
+    "manifest": "results/contextual-dora-failure-mined-v4-expanded/sft/{model_key}/tier-256.manifest.json",
+    "cpu_tokenization_preflight": "results/contextual-dora-failure-mined-v4-expanded/sft/{model_key}/tier-256.tokenization.json"
+  },
+  "training": {
+    "models": ["qwen3-30b-a3b", "gemma4-31b"],
+    "parallel_jobs": 2,
+    "gpu_per_model": 1,
+    "gpu_policy": "Slurm only; submit onto the two approved RTX PRO 6000 devices, require the exact scheduler-visible UUID at runtime, and never use the prohibited physical GPU 0.",
+    "epochs_per_stage": 1,
+    "stage1_example_cap": 8000,
+    "stage2_example_cap": 2000,
+    "validation_loss_example_cap": 512,
+    "expected_training_duration": "approximately five hours per model based on the preserved Qwen 60,000-example run; evaluation and model load add runtime",
+    "max_length": 2048,
+    "dora_targets": ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.o_proj"],
+    "dora_rank": 16,
+    "dora_alpha": 32,
+    "dora_dropout": 0.05,
+    "dora_learning_rate": 0.00006,
+    "embedding_learning_rate": 0.00003,
+    "gradient_accumulation": 16,
+    "warmup_ratio": 0.03,
+    "min_lr_ratio": 0.15,
+    "seed": 17,
+    "slurm_script": "experiments/slurm/run_contextual_dora_failure_mined_v4.sbatch",
+    "slurm_time_limit": "1-00:00:00",
+    "minimum_gpu_memory_gib": 90,
+    "minimum_free_gpu_memory_gib": 88
+  },
+  "evaluation": {
+    "variants": ["base", "expanded_init", "contextual_trained"],
+    "modes": ["no_term", "proper"],
+    "paired_and_deterministic": true,
+    "validation": "document-disjoint v4 validation rows, 100 per available direction",
+    "heldout": "v4 test rows opened only after validation passes",
+    "fixed_test": "experiments/tokenizer_embedding/studies.json opened only after validation passes",
+    "initialization_diagnostic": {
+      "max_proper_term_success_drop_pp": 35.0,
+      "max_proper_chrf_drop": 10.0,
+      "execution_policy": "record_only"
+    },
+    "posttraining_gate": {
+      "max_proper_term_success_drop_from_base_pp": 10.0,
+      "max_proper_chrf_drop_from_base": 3.0,
+      "must_recover_term_success_over_expanded_init": true,
+      "must_recover_chrf_over_expanded_init": true
+    }
+  },
+  "automatic_checks": [
+    "all declared input and output SHA-256 hashes",
+    "all document and source-fingerprint leak checks",
+    "complete 256-token tier for each model",
+    "at least 20 selected stage-1 pilot contexts per token",
+    "tokenizer round-trip and sentence-context matching",
+    "mean-subtoken initialization",
+    "trainable scope limited to new-token deltas and language self-attention q/k/v/o DoRA",
+    "non-zero first-step embedding and DoRA gradients",
+    "all pre-existing input/output embedding rows unchanged",
+    "new-token embeddings unchanged in stage 2",
+    "exact Slurm-assigned GPU UUID and free-memory gate"
+  ],
+  "stop_conditions": [
+    "either model fails the unchanged v4 data sufficiency or leak gate",
+    "either model lacks a complete 256-token tier",
+    "the 8,000-row pilot prefix cannot provide 20 contextual rows per token",
+    "any CPU tokenizer or sequence-length preflight failure",
+    "Slurm assigns a GPU other than the explicitly approved runtime UUID",
+    "any initialization, trainable-scope, gradient, or embedding-immutability failure",
+    "posttraining validation gate failure before held-out or fixed-test evaluation"
+  ]
+}

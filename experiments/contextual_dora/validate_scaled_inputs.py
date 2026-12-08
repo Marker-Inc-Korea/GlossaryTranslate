@@ -25,6 +25,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--stage1-examples", type=int, default=50_000)
     parser.add_argument("--stage2-examples", type=int, default=10_000)
     parser.add_argument("--validation-examples", type=int, default=512)
+    parser.add_argument("--min-stage1-contexts-per-token", type=int, default=1)
     return parser
 
 
@@ -43,6 +44,8 @@ def main() -> int:
     args = _parser().parse_args()
     if args.output.exists():
         raise SystemExit(f"refusing to overwrite input validation: {args.output}")
+    if args.min_stage1_contexts_per_token < 1:
+        raise SystemExit("--min-stage1-contexts-per-token must be positive")
     if args.cache_dir:
         os.environ.setdefault("HF_HOME", str(args.cache_dir))
     import tokenizers
@@ -56,6 +59,7 @@ def main() -> int:
     )
     plan = expand_tokenizer(tokenizer, args.tier, tokenizers)
     new_ids = {int(row["new_id"]) for row in plan}
+    tier_tokens = {str(row["token"]) for row in plan}
     limits = {
         "contextual": args.stage1_examples,
         "general_replay": args.stage2_examples,
@@ -64,6 +68,7 @@ def main() -> int:
     selected_counts = Counter()
     lengths: dict[str, list[int]] = {stage: [] for stage in limits}
     observed_new_ids: set[int] = set()
+    stage1_context_counts = Counter({token: 0 for token in tier_tokens})
     for row in read_jsonl(args.sft):
         stage = str(row.get("stage") or "")
         if stage not in limits or selected_counts[stage] >= limits[stage]:
@@ -73,6 +78,9 @@ def main() -> int:
         lengths[stage].append(len(example["input_ids"]))
         if stage == "contextual":
             observed_new_ids.update(set(example["input_ids"]) & new_ids)
+            stage1_context_counts.update(
+                tier_tokens.intersection(row.get("matched_new_tokens") or ())
+            )
     if dict(selected_counts) != limits:
         raise ValueError(
             f"SFT does not satisfy declared CPU validation counts: {dict(selected_counts)}"
@@ -81,6 +89,16 @@ def main() -> int:
     if missing:
         raise ValueError(
             f"{len(missing)} new token IDs are absent from the selected stage-1 pilot"
+        )
+    underexposed = sorted(
+        token
+        for token, count in stage1_context_counts.items()
+        if count < args.min_stage1_contexts_per_token
+    )
+    if underexposed:
+        raise ValueError(
+            f"{len(underexposed)} tier tokens have fewer than "
+            f"{args.min_stage1_contexts_per_token} selected stage-1 contexts"
         )
     payload = {
         "schema_version": 1,
@@ -94,6 +112,10 @@ def main() -> int:
         },
         "new_token_count": len(new_ids),
         "new_tokens_observed_in_stage1": len(observed_new_ids),
+        "stage1_context_coverage": {
+            "required_min_per_token": args.min_stage1_contexts_per_token,
+            "observed": _distribution(list(stage1_context_counts.values())),
+        },
         "tokenizer_round_trip": True,
         "passed": True,
     }
