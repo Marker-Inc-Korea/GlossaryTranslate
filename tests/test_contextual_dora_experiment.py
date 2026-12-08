@@ -45,9 +45,12 @@ from experiments.contextual_dora.evaluate import generation_eos_token_ids
 from experiments.contextual_dora.expand_failure_contexts import (
     PairMatcher,
     _matched_surface,
+    _opus_document_id,
+    _opus_raw_member,
     _wikimedia_document_id,
     expand_from_plan,
     iter_json_array,
+    iter_opus_document_alignments,
     load_selected_pairs,
 )
 from experiments.contextual_dora.failure_mining import (
@@ -586,6 +589,71 @@ def test_wikimedia_document_grouping_uses_article_not_segment_or_direction() -> 
     assert first != _wikimedia_document_id("article-18/segment-a")
 
 
+def test_opus_document_grouping_and_raw_member_mapping() -> None:
+    assert _opus_raw_member("DGT", "en/32020R0001.xml.gz") == (
+        "DGT/raw/en/32020R0001.xml"
+    )
+    first = _opus_document_id("DGT", "v2021", "en/32020R0001.xml.gz")
+    second = _opus_document_id("DGT", "v2021", "en/32020R0001.xml.gz")
+
+    assert first == second
+    assert first != _opus_document_id("DGT", "v2021", "en/32020R0002.xml.gz")
+    assert _opus_raw_member(
+        "UNPC", "en/1994/s/res/918_1994_.xml.gz"
+    ) == "UNPC/raw/en/1994/s/res/918_1994_.xml"
+    assert _opus_document_id(
+        "UNPC", "v1.0", "en/1994/s/res/918_1994_.xml.gz"
+    ) == _opus_document_id(
+        "UNPC", "v1.0", "zh/1994/s/res/918_1994_.xml.gz"
+    )
+
+
+def test_iter_opus_document_alignments_joins_multi_sentence_links(
+    tmp_path: Path,
+) -> None:
+    source_archive = tmp_path / "en.zip"
+    target_archive = tmp_path / "es.zip"
+    source_xml = (
+        '<text><s id="1">A central</s><s id="2">bank report.</s></text>'
+    )
+    target_xml = (
+        '<text><s id="1">Un informe del</s><s id="2">banco central.</s></text>'
+    )
+    with zipfile.ZipFile(source_archive, "w") as archive:
+        archive.writestr("DGT/raw/en/doc.xml", source_xml)
+    with zipfile.ZipFile(target_archive, "w") as archive:
+        archive.writestr("DGT/raw/es/doc.xml", target_xml)
+    alignment = tmp_path / "en-es.xml.gz"
+    with gzip.open(alignment, "wt", encoding="utf-8") as handle:
+        handle.write(
+            '<cesAlign><linkGrp fromDoc="en/doc.xml.gz" '
+            'toDoc="es/doc.xml.gz"><link id="L1" '
+            'xtargets="1 2;1 2" /></linkGrp></cesAlign>'
+        )
+
+    rows = list(
+        iter_opus_document_alignments(
+            alignment_path=alignment,
+            source_archive_path=source_archive,
+            target_archive_path=target_archive,
+            corpus="DGT",
+            expected_documents=1,
+            expected_alignment_pairs=1,
+        )
+    )
+
+    assert rows == [
+        {
+            "link_id": "L1",
+            "source_document": "en/doc.xml.gz",
+            "target_document": "es/doc.xml.gz",
+            "source": "A central bank report.",
+            "target": "Un informe del banco central.",
+            "xtargets": "1 2;1 2",
+        }
+    ]
+
+
 def test_failure_context_expansion_builds_model_specific_ignored_data(
     tmp_path: Path,
 ) -> None:
@@ -604,6 +672,11 @@ def test_failure_context_expansion_builds_model_specific_ignored_data(
     )
     mining = tmp_path / "mining.txt"
     mining.write_text("", encoding="utf-8")
+    mining_rows = tmp_path / "mining.jsonl"
+    mining_rows.write_text(
+        json.dumps({"source": "A different failure-mining sentence."}) + "\n",
+        encoding="utf-8",
+    )
     evaluation_rows = tmp_path / "evaluation.jsonl"
     evaluation_rows.write_text(
         json.dumps({"source": "An unrelated fixed evaluation sentence."}) + "\n",
@@ -658,6 +731,26 @@ def test_failure_context_expansion_builds_model_specific_ignored_data(
             }
         )
 
+    opus_source = tmp_path / "opus-en.zip"
+    opus_target = tmp_path / "opus-es.zip"
+    with zipfile.ZipFile(opus_source, "w") as archive:
+        archive.writestr(
+            "DGT/raw/en/doc.xml",
+            '<text><s id="1">The central bank issued a third public report.</s></text>',
+        )
+    with zipfile.ZipFile(opus_target, "w") as archive:
+        archive.writestr(
+            "DGT/raw/es/doc.xml",
+            '<text><s id="1">El banco central emitió un tercer informe público.</s></text>',
+        )
+    opus_alignment = tmp_path / "opus-en-es.xml.gz"
+    with gzip.open(opus_alignment, "wt", encoding="utf-8") as handle:
+        handle.write(
+            '<cesAlign><linkGrp fromDoc="en/doc.xml.gz" '
+            'toDoc="es/doc.xml.gz"><link id="L1" '
+            'xtargets="1;1" /></linkGrp></cesAlign>'
+        )
+
     selected_sha = sha256_file(selected)
     plan = {
         "selection_source": "frozen_model_specific_base_failure_mining_v3",
@@ -670,12 +763,47 @@ def test_failure_context_expansion_builds_model_specific_ignored_data(
                 "path": str(mining),
                 "sha256": sha256_file(mining),
             },
+            "mining_rows": {
+                "path": str(mining_rows),
+                "sha256": sha256_file(mining_rows),
+                "unique_source_fingerprints": 1,
+            },
             "evaluation_config": {
                 "path": str(evaluation_config),
                 "sha256": sha256_file(evaluation_config),
             },
             "unpc": {"expected_aligned_rows": 1, "files": un_files},
             "wikimedia": {"files": wiki_files},
+            "opus_sources": [
+                {
+                    "corpus": "DGT",
+                    "version": "test",
+                    "source_name": "opus-dgt-test-en-es",
+                    "source_language": "en",
+                    "target_language": "es",
+                    "directions": ["en-es"],
+                    "expected_documents": 1,
+                    "expected_alignment_pairs": 1,
+                    "source_url": "https://example.invalid/dgt",
+                    "latest_update": "test fixture",
+                    "owner": "fixture",
+                    "license": "test fixture",
+                    "files": {
+                        "alignment": {
+                            "path": str(opus_alignment),
+                            "sha256": sha256_file(opus_alignment),
+                        },
+                        "source_archive": {
+                            "path": str(opus_source),
+                            "sha256": sha256_file(opus_source),
+                        },
+                        "target_archive": {
+                            "path": str(opus_target),
+                            "sha256": sha256_file(opus_target),
+                        },
+                    },
+                }
+            ],
         },
         "quality_filters": {"minimum_characters": 20, "maximum_characters": 1400},
         "split": {
@@ -702,7 +830,7 @@ def test_failure_context_expansion_builds_model_specific_ignored_data(
     aggregate = expand_from_plan(plan_path, root=tmp_path)
 
     for model in ("qwen", "gemma"):
-        assert sum(aggregate["models"][model]["rows"].values()) == 2
+        assert sum(aggregate["models"][model]["rows"].values()) == 3
         assert aggregate["models"][model]["selected_pairs"] == 1
         manifest = json.loads(
             (tmp_path / "expanded" / model / "manifest.json").read_text()
@@ -710,7 +838,7 @@ def test_failure_context_expansion_builds_model_specific_ignored_data(
         assert manifest["selected_pair_input"]["sha256"] == selected_sha
         assert manifest["selected_pairs"] == 1
         assert manifest["fixed_evaluation_overlap_count"] == 0
-        assert sum(manifest["rows"].values()) == 2
+        assert sum(manifest["rows"].values()) == 3
         output_rows = [
             row
             for split in ("train", "validation", "test")
@@ -731,8 +859,10 @@ def test_failure_context_expansion_builds_model_specific_ignored_data(
             selected_pairs_path=selected,
             mining_documents_path=mining,
             evaluation_config_path=evaluation_config,
+            mining_rows_path=mining_rows,
         )
         assert preflight["passed"] is True
+        assert preflight["mining_source_overlap_count"] == 0
         assert preflight["data_sufficiency"] == manifest["data_sufficiency"]["status"]
 
 

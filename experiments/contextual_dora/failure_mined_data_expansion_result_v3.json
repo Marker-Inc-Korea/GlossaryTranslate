@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "experiment": "full-corpus failure-selected context expansion v3",
+  "selection_rule": "expected target present in reference and omitted by deterministic base/no-term output in at least 6 of 10 independent documents",
+  "selection_changed": false,
+  "slurm": {
+    "job_id": 16174,
+    "state": "FAILED",
+    "elapsed": "01:42:31",
+    "exit_code": "1:0",
+    "gpu_resources_requested": 0,
+    "failure_reason": "final predeclared aggregate sufficiency assertion after successful data construction and independent integrity checks"
+  },
+  "code_commit": "26d77c3",
+  "plan": {
+    "path": "experiments/contextual_dora/failure_mined_data_expansion_plan_v3.json",
+    "sha256": "dbdf8aa549b1074bec4b862104f79076eaca130be49b65e20462cf855c6accb7"
+  },
+  "writer_stats": {
+    "excluded_un_mining_rows": 261771,
+    "gemma4-31b:duplicate_rows": 66736,
+    "qwen3-30b-a3b:duplicate_rows": 79701,
+    "wikimedia_identical_rows": 56939,
+    "wikimedia_length_or_empty_rows": 667343
+  },
+  "models": {
+    "qwen3-30b-a3b": {
+      "selected_pairs": 315,
+      "rows": {
+        "test": 42333,
+        "train": 435560,
+        "validation": 51892
+      },
+      "documents": {
+        "train": 11631,
+        "validation": 1423,
+        "test": 1460
+      },
+      "source_rows": {
+        "train": {
+          "unpc-v1-full-six-way": 429555,
+          "wikimedia-contenttranslation-20261204": 6005
+        },
+        "validation": {
+          "unpc-v1-full-six-way": 51201,
+          "wikimedia-contenttranslation-20261204": 691
+        },
+        "test": {
+          "unpc-v1-full-six-way": 41613,
+          "wikimedia-contenttranslation-20261204": 720
+        }
+      },
+      "direction_rows": {
+        "train": {
+          "English->Russian": 45684,
+          "English->Simplified Chinese": 113035,
+          "English->Spanish": 182576,
+          "Simplified Chinese->English": 94265
+        },
+        "validation": {
+          "English->Russian": 5725,
+          "English->Simplified Chinese": 13605,
+          "English->Spanish": 21229,
+          "Simplified Chinese->English": 11333
+        },
+        "test": {
+          "English->Russian": 4947,
+          "English->Simplified Chinese": 11082,
+          "English->Spanish": 17351,
+          "Simplified Chinese->English": 8953
+        }
+      },
+      "term_annotations": {
+        "train": 449606,
+        "validation": 53695,
+        "test": 43609
+      },
+      "mean_term_annotations_per_row": {
+        "train": 1.0322481403250987,
+        "validation": 1.034745240114083,
+        "test": 1.0301419696218082
+      },
+      "train_ready_pairs": 259,
+      "data_sufficiency": {
+        "status": "PASS",
+        "minimum_train_rows": 430880,
+        "minimum_train_ready_pairs": 64,
+        "train_ready_pair": {
+          "minimum_train_rows": 50,
+          "minimum_train_documents": 30,
+          "minimum_validation_documents": 5,
+          "minimum_test_documents": 5
+        }
+      },
+      "integrity_preflight_passed": true,
+      "overlap_counts": {
+        "document_overlap_count": 0,
+        "fixed_evaluation_overlap_count": 0,
+        "mining_document_overlap_count": 0,
+        "exact_bilingual_duplicate_count": 0
+      },
+      "manifest_sha256": "ae0b2e075524a7d1c29879ca6e4995d90ae74ee5e6feed19fb2dc26c3884f0a6",
+      "preflight_sha256": "7ee9ea5cd5098efad184ee04dd6d8c78b5044971c3a4a3c40d7eb5c25067b6f4",
+      "output_sha256": {
+        "train": "6051652c826f75b5e75aec3b1c4a168a5a3e27d6c2bb109a947ab70bac08f04b",
+        "validation": "d2758861fca881eea03f3fc9425e04cef5824bc7ef91abdeca07b65d7792b898",
+        "test": "3f6adb401c8f02c4f700b71003593a5365ec9aa3cda111a39262df86d979b0d2",
+        "coverage": "47484a62c1cc72399fda5b54cb82016d331f38d000822db1cf15a21ca8e10529"
+      }
+    },
+    "gemma4-31b": {
+      "selected_pairs": 289,
+      "rows": {
+        "test": 33716,
+        "train": 355544,
+        "validation": 43213
+      },
+      "documents": {
+        "train": 11003,
+        "validation": 1347,
+        "test": 1374
+      },
+      "source_rows": {
+        "train": {
+          "unpc-v1-full-six-way": 349826,
+          "wikimedia-contenttranslation-20261204": 5718
+        },
+        "validation": {
+          "unpc-v1-full-six-way": 42535,
+          "wikimedia-contenttranslation-20261204": 678
+        },
+        "test": {
+          "unpc-v1-full-six-way": 33005,
+          "wikimedia-contenttranslation-20261204": 711
+        }
+      },
+      "direction_rows": {
+        "train": {
+          "English->Russian": 44270,
+          "English->Simplified Chinese": 117441,
+          "English->Spanish": 129432,
+          "Simplified Chinese->English": 64401
+        },
+        "validation": {
+          "English->Russian": 5259,
+          "English->Simplified Chinese": 14501,
+          "English->Spanish": 15333,
+          "Simplified Chinese->English": 8120
+        },
+        "test": {
+          "English->Russian": 4030,
+          "English->Simplified Chinese": 11535,
+          "English->Spanish": 11810,
+          "Simplified Chinese->English": 6341
+        }
+      },
+      "term_annotations": {
+        "train": 366138,
+        "validation": 44638,
+        "test": 34661
+      },
+      "mean_term_annotations_per_row": {
+        "train": 1.0297965933892852,
+        "validation": 1.0329761877212875,
+        "test": 1.0280282358524142
+      },
+      "train_ready_pairs": 229,
+      "data_sufficiency": {
+        "status": "FAIL",
+        "minimum_train_rows": 430880,
+        "minimum_train_ready_pairs": 64,
+        "train_ready_pair": {
+          "minimum_train_rows": 50,
+          "minimum_train_documents": 30,
+          "minimum_validation_documents": 5,
+          "minimum_test_documents": 5
+        }
+      },
+      "integrity_preflight_passed": true,
+      "overlap_counts": {
+        "document_overlap_count": 0,
+        "fixed_evaluation_overlap_count": 0,
+        "mining_document_overlap_count": 0,
+        "exact_bilingual_duplicate_count": 0
+      },
+      "manifest_sha256": "3095a00c6c7b5e27ba39e1176a6bda7ffc7cec9c0235b0ed2c0b2f7fb70aa0ca",
+      "preflight_sha256": "41ea05c0a01bb922f19e41fde88bfd93adf513da9244ab6d800e7ca0a8e91af0",
+      "output_sha256": {
+        "train": "872e7840970a424c5e32323f943254066a4d4254d3319fe1d3b7dae71d513085",
+        "validation": "844b25c29d8045f14419b4d1bb1bdfbeb3383e3a106445c9dc623b55d8efbd60",
+        "test": "b3cf1af360d241fe89e0cb67418d4009f4b3391c51bcd9d49c331e11ebada3ce",
+        "coverage": "88d0108b6127b42ebc29b8112e4c7dfcdc98f612f28a4b8ba540fd0e5a358f52"
+      }
+    }
+  },
+  "decision": "do not train; preserve v3 and supplement the same frozen model-specific pairs under v4 without relaxing the gate"
+}

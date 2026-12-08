@@ -5,6 +5,8 @@ import gzip
 import hashlib
 import json
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 from collections import Counter, defaultdict
 from collections.abc import Iterator, Mapping
 from contextlib import ExitStack
@@ -254,6 +256,125 @@ def _wikimedia_document_id(record_id: str) -> str:
     return f"wikimedia-20261204-{digest[:20]}"
 
 
+def _opus_document_id(corpus: str, version: str, source_document: str) -> str:
+    """Group every alignment from one OPUS source document into one split."""
+    parts = Path(source_document.removesuffix(".gz")).parts
+    if len(parts) < 2:
+        raise ValueError("OPUS alignment is missing its source document")
+    relative_document = "/".join(parts[1:]).removesuffix(".xml")
+    if corpus == "UNPC":
+        # The original six-way release and OPUS pairwise packaging retain the
+        # same upstream document path. Reusing its identity keeps one UN
+        # document in one split and excludes every v3 mining document.
+        return _un_document_id(relative_document)
+    digest = hashlib.sha256(
+        f"opus:{corpus}:{version}:{relative_document}".encode()
+    ).hexdigest()
+    return f"opus-{corpus.casefold()}-{version}-{digest[:20]}"
+
+
+def _opus_raw_member(corpus: str, document: str) -> str:
+    """Map an OPUS alignment document reference to its raw-archive member."""
+    parts = Path(document.removesuffix(".gz")).parts
+    if len(parts) < 2 or not parts[0] or not parts[-1].endswith(".xml"):
+        raise ValueError(f"unsupported OPUS document reference: {document}")
+    return f"{corpus}/raw/{'/'.join(parts)}"
+
+
+def _read_opus_document(
+    archive: zipfile.ZipFile,
+    *,
+    corpus: str,
+    document: str,
+) -> dict[str, str]:
+    member = _opus_raw_member(corpus, document)
+    try:
+        with archive.open(member) as handle:
+            root = ET.parse(handle).getroot()
+    except KeyError as error:
+        raise ValueError(f"OPUS archive lacks declared document {member}") from error
+    sentences: dict[str, str] = {}
+    for sentence in root.iter("s"):
+        sentence_id = str(sentence.get("id") or "")
+        if not sentence_id or sentence_id in sentences:
+            raise ValueError(f"invalid OPUS sentence id in {member}")
+        sentences[sentence_id] = normalize_text("".join(sentence.itertext()))
+    if not sentences:
+        raise ValueError(f"OPUS document has no sentences: {member}")
+    return sentences
+
+
+def _aligned_opus_text(sentences: Mapping[str, str], raw_ids: str) -> str:
+    ids = raw_ids.split()
+    if not ids:
+        return ""
+    try:
+        return normalize_text(" ".join(sentences[sentence_id] for sentence_id in ids))
+    except KeyError as error:
+        raise ValueError(
+            f"OPUS alignment references missing sentence {error.args[0]}"
+        ) from error
+
+
+def iter_opus_document_alignments(
+    *,
+    alignment_path: Path,
+    source_archive_path: Path,
+    target_archive_path: Path,
+    corpus: str,
+    expected_documents: int,
+    expected_alignment_pairs: int,
+) -> Iterator[dict[str, str]]:
+    """Yield document-grouped OPUS rows while validating the complete alignment."""
+    document_count = 0
+    alignment_count = 0
+    with (
+        zipfile.ZipFile(source_archive_path) as source_archive,
+        zipfile.ZipFile(target_archive_path) as target_archive,
+        gzip.open(alignment_path, "rb") as alignment_handle,
+    ):
+        for _, group in ET.iterparse(alignment_handle, events=("end",)):
+            if group.tag != "linkGrp":
+                continue
+            document_count += 1
+            source_document = str(group.get("fromDoc") or "")
+            target_document = str(group.get("toDoc") or "")
+            source_sentences = _read_opus_document(
+                source_archive,
+                corpus=corpus,
+                document=source_document,
+            )
+            target_sentences = _read_opus_document(
+                target_archive,
+                corpus=corpus,
+                document=target_document,
+            )
+            for link in group.findall("link"):
+                alignment_count += 1
+                raw_targets = str(link.get("xtargets") or "")
+                sides = raw_targets.split(";")
+                if len(sides) != 2:
+                    raise ValueError(f"invalid OPUS xtargets value: {raw_targets}")
+                yield {
+                    "link_id": str(link.get("id") or alignment_count),
+                    "source_document": source_document,
+                    "target_document": target_document,
+                    "source": _aligned_opus_text(source_sentences, sides[0]),
+                    "target": _aligned_opus_text(target_sentences, sides[1]),
+                    "xtargets": raw_targets,
+                }
+            group.clear()
+    if document_count != expected_documents:
+        raise ValueError(
+            f"OPUS alignment has {document_count} documents; expected {expected_documents}"
+        )
+    if alignment_count != expected_alignment_pairs:
+        raise ValueError(
+            "OPUS alignment has "
+            f"{alignment_count} pairs; expected {expected_alignment_pairs}"
+        )
+
+
 class ExpandedWriter:
     def __init__(
         self,
@@ -261,6 +382,7 @@ class ExpandedWriter:
         output_root: Path,
         model_pair_ids: Mapping[str, set[str]],
         fixed_evaluation_hashes: set[str],
+        mining_source_hashes: set[str],
         split_seed: str,
         validation_ratio: float,
         test_ratio: float,
@@ -270,6 +392,7 @@ class ExpandedWriter:
         self.output_root = output_root
         self.model_pair_ids = model_pair_ids
         self.fixed_evaluation_hashes = fixed_evaluation_hashes
+        self.mining_source_hashes = mining_source_hashes
         self.split_seed = split_seed
         self.validation_ratio = validation_ratio
         self.test_ratio = test_ratio
@@ -343,6 +466,9 @@ class ExpandedWriter:
         if source_hash in self.fixed_evaluation_hashes:
             self.stats["fixed_evaluation_overlap_rows"] += 1
             return
+        if source_hash in self.mining_source_hashes:
+            self.stats["mining_source_overlap_rows"] += 1
+            return
         target_hash = text_fingerprint(target)
         split = split_for_document(
             document_id,
@@ -389,7 +515,7 @@ class ExpandedWriter:
                 "target_sha256": target_hash,
                 "proper_terms": terms,
                 "selection_source": self.selection_source,
-                "metadata": dict(source_metadata),
+                "metadata": {"source_name": source_name, **source_metadata},
             }
             self.handles[model_key][split].write(
                 json.dumps(row, ensure_ascii=False) + "\n"
@@ -479,6 +605,16 @@ def _verify_file(path: Path, expected_sha256: str) -> None:
         raise ValueError(f"SHA-256 mismatch for {path}: {actual}")
 
 
+def _verify_zip_member(path: Path, member: str, expected_sha256: str) -> None:
+    with zipfile.ZipFile(path) as archive:
+        try:
+            actual = hashlib.sha256(archive.read(member)).hexdigest()
+        except KeyError as error:
+            raise ValueError(f"archive {path} lacks required member {member}") from error
+    if actual != expected_sha256:
+        raise ValueError(f"SHA-256 mismatch for {path}:{member}: {actual}")
+
+
 def _prepare_output_root(path: Path) -> None:
     if path.exists():
         raise FileExistsError(f"refusing to overwrite expanded data under {path}")
@@ -494,6 +630,12 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
         for model, row in inputs["selected_pairs"].items()
     }
     mining_path = resolve_path(inputs["mining_documents"]["path"], root=repository)
+    mining_rows_spec = inputs.get("mining_rows")
+    mining_rows_path = (
+        resolve_path(mining_rows_spec["path"], root=repository)
+        if mining_rows_spec is not None
+        else None
+    )
     evaluation_path = resolve_path(inputs["evaluation_config"]["path"], root=repository)
     un_paths = {
         key: resolve_path(row["path"], root=repository)
@@ -506,20 +648,60 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
         }
         for row in inputs["wikimedia"]["files"]
     ]
+    opus_specs = list(inputs.get("opus_sources", []))
+    if inputs.get("opus_dgt") is not None:
+        opus_specs.append(inputs["opus_dgt"])
+    opus_sources = [
+        {
+            **spec,
+            "resolved_files": {
+                key: resolve_path(row["path"], root=repository)
+                for key, row in spec["files"].items()
+            },
+        }
+        for spec in opus_specs
+    ]
     for model, path in selected_paths.items():
         _verify_file(path, inputs["selected_pairs"][model]["sha256"])
     _verify_file(mining_path, inputs["mining_documents"]["sha256"])
+    if mining_rows_spec is not None and mining_rows_path is not None:
+        _verify_file(mining_rows_path, mining_rows_spec["sha256"])
     _verify_file(evaluation_path, inputs["evaluation_config"]["sha256"])
     for key, path in un_paths.items():
         _verify_file(path, inputs["unpc"]["files"][key]["sha256"])
     for row in wikimedia_rows:
         _verify_file(row["resolved_path"], row["sha256"])
+    for spec in opus_sources:
+        for key, path in spec["resolved_files"].items():
+            _verify_file(path, spec["files"][key]["sha256"])
+        for member_key, hash_key in (
+            ("archive_license_member", "archive_license_sha256"),
+            ("archive_readme_member", "archive_readme_sha256"),
+        ):
+            if spec.get(member_key) is not None:
+                _verify_zip_member(
+                    spec["resolved_files"]["source_archive"],
+                    str(spec[member_key]),
+                    str(spec[hash_key]),
+                )
 
     output_root = resolve_path(plan["output_root"], root=repository)
     _prepare_output_root(output_root)
     pairs, model_pair_ids = load_selected_pairs(selected_paths)
     matcher = PairMatcher(pairs)
     fixed_hashes = _evaluation_hashes(evaluation_path, root=repository)
+    mining_source_hashes = (
+        {
+            text_fingerprint(str(row.get("source") or ""))
+            for row in read_jsonl(mining_rows_path)
+        }
+        if mining_rows_path is not None
+        else set()
+    )
+    if mining_rows_spec is not None and len(mining_source_hashes) != int(
+        mining_rows_spec["unique_source_fingerprints"]
+    ):
+        raise ValueError("failure-mining source fingerprint count differs from plan")
     mining_documents = {
         line.strip()
         for line in mining_path.read_text(encoding="utf-8").splitlines()
@@ -554,6 +736,7 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
         output_root=output_root,
         model_pair_ids=model_pair_ids,
         fixed_evaluation_hashes=fixed_hashes,
+        mining_source_hashes=mining_source_hashes,
         split_seed=str(split["seed"]),
         validation_ratio=float(split["validation_ratio"]),
         test_ratio=float(split["test_ratio"]),
@@ -712,6 +895,105 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
                         },
                     )
 
+        for opus_spec in opus_sources:
+            corpus = str(opus_spec["corpus"])
+            version = str(opus_spec["version"])
+            alignment_source_code = str(opus_spec["source_language"])
+            alignment_target_code = str(opus_spec["target_language"])
+            directions = list(
+                opus_spec.get(
+                    "directions",
+                    [f"{alignment_source_code}-{alignment_target_code}"],
+                )
+            )
+            valid_directions = {
+                f"{alignment_source_code}-{alignment_target_code}",
+                f"{alignment_target_code}-{alignment_source_code}",
+            }
+            if not directions or not set(directions) <= valid_directions:
+                raise ValueError(f"invalid OPUS directions for {corpus}: {directions}")
+            source_name = str(opus_spec["source_name"])
+            for record in iter_opus_document_alignments(
+                alignment_path=opus_spec["resolved_files"]["alignment"],
+                source_archive_path=opus_spec["resolved_files"]["source_archive"],
+                target_archive_path=opus_spec["resolved_files"]["target_archive"],
+                corpus=corpus,
+                expected_documents=int(opus_spec["expected_documents"]),
+                expected_alignment_pairs=int(opus_spec["expected_alignment_pairs"]),
+            ):
+                aligned_texts = {
+                    alignment_source_code: record["source"],
+                    alignment_target_code: record["target"],
+                }
+                if not (
+                    minimum_characters
+                    <= len(record["source"])
+                    <= maximum_characters
+                    and minimum_characters
+                    <= len(record["target"])
+                    <= maximum_characters
+                ):
+                    writer.stats[
+                        f"opus_{corpus.casefold()}_length_or_empty_rows"
+                    ] += 1
+                    continue
+                document_id = _opus_document_id(
+                    corpus, version, record["source_document"]
+                )
+                if document_id in mining_documents:
+                    writer.stats[f"opus_{corpus.casefold()}_mining_rows"] += 1
+                    continue
+                alignment_key = ":".join(
+                    (
+                        record["source_document"],
+                        record["target_document"],
+                        record["link_id"],
+                        record["xtargets"],
+                    )
+                )
+                alignment_hash = hashlib.sha256(alignment_key.encode()).hexdigest()
+                matched_directions = matcher.match(aligned_texts)
+                for direction in directions:
+                    source_code, target_code = direction.split("-", 1)
+                    source_lang = next(
+                        name
+                        for name, code in LANGUAGE_CODES.items()
+                        if code == source_code
+                    )
+                    target_lang = next(
+                        name
+                        for name, code in LANGUAGE_CODES.items()
+                        if code == target_code
+                    )
+                    source = aligned_texts[source_code]
+                    target = aligned_texts[target_code]
+                    matched = matched_directions.get(
+                        (source_lang, target_lang), []
+                    )
+                    if not matched:
+                        continue
+                    writer.add(
+                        row_id=(
+                            f"opus-{corpus.casefold()}-{version}-"
+                            f"{alignment_hash[:20]}-{direction}"
+                        ),
+                        document_id=document_id,
+                        source=source,
+                        target=target,
+                        source_lang=source_lang,
+                        target_lang=target_lang,
+                        pairs=matched,
+                        source_name=source_name,
+                        source_metadata={
+                            "upstream": f"OPUS {corpus} {version}",
+                            "license": str(opus_spec["license"]),
+                            "source_url": str(opus_spec["source_url"]),
+                            "latest_update": str(opus_spec["latest_update"]),
+                            "owner": str(opus_spec["owner"]),
+                            "alignment_id_sha256": alignment_hash,
+                        },
+                    )
+
         summaries = writer.manifests()
 
     for model_key, summary in summaries.items():
@@ -729,6 +1011,14 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
             "excluded_mining_documents": {
                 "count": len(mining_documents),
                 "sha256": sha256_file(mining_path),
+            },
+            "excluded_mining_source_fingerprints": {
+                "count": len(mining_source_hashes),
+                "sha256": (
+                    sha256_file(mining_rows_path)
+                    if mining_rows_path is not None
+                    else None
+                ),
             },
             # Matching rows are rejected in ExpandedWriter.add, so output overlap is
             # always zero. The aggregate writer_stats separately records how many

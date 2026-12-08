@@ -425,3 +425,40 @@ terms, predictions, parallel text, and adapters remain ignored. Run the CPU expa
 and its independent leak checks through
 `experiments/slurm/run_failure_context_expansion_v3.sbatch` before declaring any GPU
 training paths.
+
+## 22. Supplement the frozen v3 contexts instead of relaxing the scale gate
+
+**Date:** 2026-12-09
+
+**Decision:** Preserve the completed UN plus Wikimedia v3 expansion as a failed data
+gate attempt. It produced 435,560 Qwen training rows and 259 train-ready pairs, but
+only 355,544 Gemma training rows despite 229 train-ready pairs. Keep the frozen 315
+Qwen and 289 Gemma hard-pair sets, the omission-only 6-of-10 selection, and the
+430,880-row/64-pair gate unchanged. Add contexts only when they contain one of the
+same model-specific source terms and its expected target translation.
+
+**Supplement:** Scan the public DGT Translation Memory v2021 English-Spanish
+alignment distributed by OPUS. Its 5,856,483 links retain 42,599 source documents,
+so whole-document 80/10/10 splitting remains possible. An exact scale probe added
+only 11,930 Gemma training rows, so DGT alone cannot close the 75,336-row deficit.
+Also scan the OPUS packaging of the UNPC v1.0 English-Spanish pairwise alignment:
+28,796,588 links across 127,036 documents. Map its upstream document path back to the
+same identity used by the six-way release, preserving mining-document exclusion and
+split assignment across both package views. Verify every downloaded file, embedded
+`LICENSE` and `README`, document count, and alignment count before accepting rows.
+Continue to remove fixed-evaluation overlap, every exact failure-mining source
+fingerprint, and exact bilingual duplicates across all sources.
+
+**License boundary:** DGT-TM remains European Commission data, separate from the
+Apache-2.0 code license. Reuse metadata must state the official source URL, the
+latest package/release date, and European Commission ownership. UNPC retains its UN
+acknowledgement and disclaimer. Raw DGT and UNPC text is downloaded from upstream
+into ignored storage and is not committed or redistributed.
+
+**Execution:** The committed declaration and CPU Slurm entry point are
+`experiments/contextual_dora/failure_mined_data_expansion_plan_v4.json` and
+`experiments/slurm/run_failure_context_expansion_v4.sbatch`. Do not submit tokenizer
+or DoRA GPU work unless independent validation reports zero split, mining,
+fixed-evaluation, and exact-duplicate overlap and both model-specific inputs pass the
+unchanged scale gate. The preserved v3 count, hash, integrity, and Slurm evidence is
+`experiments/contextual_dora/failure_mined_data_expansion_result_v3.json`.

@@ -261,6 +261,39 @@ new-token rows have not yet received contextual updates. Structural input and
 parameter checks still stop immediately, and the posttraining validation gate still
 blocks held-out and fixed-test evaluation.
 
+### Full-corpus 6-of-10 successor
+
+The separately named v3 successor audits all 6,161 directional UN Thesaurus pairs
+before model inference. A 75-document availability floor leaves 1,385 pairs. Each
+model then translates ten independent reference-matched documents, and a pair is
+hard only when the expected target is present in every reference but absent from at
+least six base/no-term outputs. This freezes 315 Qwen and 289 Gemma pairs; frequency
+and token savings do not score difficulty.
+
+The first full UN plus Wikimedia expansion retained zero split, mining,
+fixed-evaluation, or exact-bilingual overlap. Qwen passed the fixed 430,880-row gate
+with 435,560 train rows, while Gemma had 355,544 and therefore stopped before GPU
+training. The v3 evidence is preserved in
+`failure_mined_data_expansion_result_v3.json`.
+
+The v4 data-only remedy keeps the exact selected-pair files and all thresholds frozen
+while scanning the public, document-grouped DGT-TM v2021 English-Spanish alignment.
+Because its scale probe adds only 11,930 Gemma train rows, v4 also scans the larger
+UNPC v1.0 English-Spanish pairwise packaging and maps each shared UN document to the
+same split/mining identity as the six-way release. Its plan verifies upstream file
+hashes, embedded licenses/readmes, and exact document/alignment counts. It also
+excludes every exact failure-mining source fingerprint across all input corpora. Run
+it only from the clean commit containing the plan:
+
+```bash
+sbatch --export=ALL,PROJECT_DIR="$PWD" \
+  experiments/slurm/run_failure_context_expansion_v4.sbatch
+```
+
+Raw UN, Wikimedia, and DGT text remains ignored and is never redistributed. Do not
+stage tokenizer expansion or DoRA training until both v4 manifests pass the unchanged
+scale gate and independent leak validation.
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any

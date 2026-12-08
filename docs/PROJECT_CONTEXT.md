@@ -125,6 +125,16 @@ and fixed-evaluation overlap, and requires at least 430,880 training rows and 64
 train-ready pairs per model before a 256-token contextual embedding+DoRA run can be
 staged. Raw terms, predictions, context text, and learned artifacts remain ignored.
 
+The first v3 context expansion passed that scale gate for Qwen (435,560 training
+rows, 259 train-ready pairs) but not Gemma (355,544 rows, 229 pairs), so no v3 GPU
+training was submitted. A separately named v4 data-only remedy keeps both hard-term
+sets and every threshold frozen while adding document-grouped English-Spanish DGT-TM
+v2021 contexts and the larger UNPC v1.0 English-Spanish pairwise packaging. DGT alone
+adds only 11,930 Gemma training rows in the scale probe, so the pairwise UNPC view is
+required. The plan maps shared UN documents to the original split/mining identity and
+verifies all upstream files, embedded licenses/readmes, and exact document/alignment
+counts before the unchanged leak and scale gates.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
@@ -135,6 +145,9 @@ staged. Raw terms, predictions, context text, and learned artifacts remain ignor
   acknowledgement
 - Wikimedia Content Translation 2026-12-04: optional article-grouped contextual
   training, CC BY-SA 4.0
+- DGT Translation Memory v2021: optional document-grouped English-Spanish contextual
+  training, European Commission reuse terms with source, update-date, and ownership
+  acknowledgement
 - Public source text is downloaded from upstream and is not redistributed in the
   package or result-only release bundle.
 
