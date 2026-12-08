@@ -982,6 +982,36 @@ def test_attention_targets_require_balanced_qkvo() -> None:
         attention_target_names(FakeModel())
 
 
+def test_attention_targets_allow_declared_gemma_key_value_tying() -> None:
+    class StandardAttention:
+        use_alternative_attention = False
+        v_proj = object()
+
+    class KeyValueTiedAttention:
+        use_alternative_attention = True
+        v_proj = None
+
+    class FakeModel:
+        def named_modules(self):
+            modules = []
+            for layer, attention in (
+                ("model.layers.0.self_attn", StandardAttention()),
+                ("model.layers.1.self_attn", KeyValueTiedAttention()),
+            ):
+                modules.append((layer, attention))
+                suffixes = ("q_proj", "k_proj", "o_proj")
+                if attention.v_proj is not None:
+                    suffixes += ("v_proj",)
+                modules.extend((f"{layer}.{suffix}", object()) for suffix in suffixes)
+            return modules
+
+    targets = attention_target_names(FakeModel())
+
+    assert len(targets) == 7
+    assert "model.layers.1.self_attn.v_proj" not in targets
+    assert "model.layers.1.self_attn.k_proj" in targets
+
+
 def test_trainable_scope_allows_only_token_delta_and_dora() -> None:
     class FakeParameter:
         requires_grad = True

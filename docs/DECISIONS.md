@@ -333,3 +333,20 @@ over `expanded_init` and remains within the declared base-quality limits.
 **Preservation:** Keep Qwen job `16088` and the partially completed Gemma job `16110`
 as failed/cancelled provenance. Resume their ignored prediction files under the same
 run tags only after this policy and implementation are committed.
+
+## 19. Respect Gemma 4's explicit key-equals-value attention layers
+
+**Date:** 2026-12-08
+
+**Decision:** Select every existing language-model self-attention q/k/v/o projection
+for DoRA, but do not require a separate `v_proj` in a Gemma 4 layer that explicitly
+declares alternative key-equals-value attention and sets `v_proj` to `None`. Such a
+layer reuses its projected key as the value by architecture; creating or inferring a
+new value projection would change the pinned model rather than adapt it.
+
+**Validation:** Qwen must retain balanced q/k/v/o targets. An unbalanced model remains
+an error unless every missing value projection belongs to an inspected attention
+module with `use_alternative_attention=true` and `v_proj=None`. Vision, audio,
+experts, routers, and gates remain excluded. Gemma job `16117` stopped before its
+first optimizer step on the overly strict balanced-count assertion and is preserved
+as failed provenance.

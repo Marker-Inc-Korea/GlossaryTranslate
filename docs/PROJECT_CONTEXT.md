@@ -108,6 +108,11 @@ all structural training checks and the post-training validation gate remain
 blocking. The initial Qwen and partial Gemma attempts remain preserved, and resumed
 Slurm runs reuse only their ignored deterministic validation predictions.
 
+Gemma 4's pinned text architecture has ten full-attention layers that explicitly use
+key-equals-value attention and therefore expose no separate `v_proj`. The contextual
+DoRA target validator accepts those declared layers while still requiring every
+existing language q/k/v/o projection and rejecting any unexplained imbalance.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
