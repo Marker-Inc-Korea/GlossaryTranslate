@@ -108,6 +108,12 @@ all structural training checks and the post-training validation gate remain
 blocking. The initial Qwen and partial Gemma attempts remain preserved, and resumed
 Slurm runs reuse only their ignored deterministic validation predictions.
 
+Gemma 4's pinned text architecture also has key-equals-value attention layers with no
+separate `v_proj`, and its training forward requires multimodal token types even for
+text-only batches. The experiment now accepts only those explicitly declared K=V
+layers and supplies the processor-equivalent all-zero text token types; prior failed
+jobs remain preserved and no optimizer update from them is reused.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0

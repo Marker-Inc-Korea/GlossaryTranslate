@@ -364,3 +364,27 @@ for inference must later be excluded from train, validation, and test. Raw term
 strings, sentences, and probe candidates remain ignored. Commit the aggregate audit,
 the exact next mining input hashes, and all GPU paths and stop conditions before any
 new model inference or training submission.
+
+## 20. Follow Gemma 4's declared text-attention and training-input contract
+
+**Date:** 2026-12-08
+
+**Decision:** Select every existing language-model self-attention q/k/v/o projection
+for DoRA, but do not require a separate `v_proj` in a Gemma 4 layer that explicitly
+declares alternative key-equals-value attention and sets `v_proj` to `None`. During
+text-only Gemma 4 training, pass an all-zero `mm_token_type_ids` tensor with the same
+shape and integer type as `input_ids`, matching the pinned processor's representation
+of text tokens without image, video, or audio positions.
+
+**Validation:** Qwen and ordinary attention layers must retain balanced q/k/v/o
+targets. An unbalanced model remains an error unless every missing value projection
+belongs to an inspected module with `use_alternative_attention=true` and
+`v_proj=None`. The all-zero multimodal token-type input is enabled only when the
+loaded model declares `model_type=gemma4`; it is passed in both validation-loss and
+optimizer forwards. Vision, audio, experts, routers, and gates remain excluded.
+
+**Reason and preservation:** Gemma jobs `16117` and `16129` stopped before their first
+optimizer update on, respectively, the overly strict projection-count assertion and
+the pinned Transformers training-time `mm_token_type_ids` requirement. Preserve both
+failed runs. The fix follows the checkpoint and processor contracts rather than
+inventing a value projection or disabling Gemma's causal-mask validation.

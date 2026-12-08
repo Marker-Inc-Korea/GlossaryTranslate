@@ -97,8 +97,10 @@ def load_model_and_tokenizer(
 
 
 def attention_target_names(model: Any) -> list[str]:
+    named_modules = list(model.named_modules())
+    modules = dict(named_modules)
     targets = []
-    for name, _module in model.named_modules():
+    for name, _module in named_modules:
         lowered = name.casefold()
         if not name.endswith(ATTENTION_SUFFIXES):
             continue
@@ -112,7 +114,30 @@ def attention_target_names(model: Any) -> list[str]:
         next(suffix for suffix in ATTENTION_SUFFIXES if name.endswith(suffix))
         for name in targets
     )
-    if set(suffix_counts) != set(ATTENTION_SUFFIXES) or len(set(suffix_counts.values())) != 1:
+    target_parents = {
+        suffix: {
+            name.rsplit(".", 1)[0]
+            for name in targets
+            if name.endswith(suffix)
+        }
+        for suffix in ATTENTION_SUFFIXES
+    }
+    q_parents = target_parents["self_attn.q_proj"]
+    k_parents = target_parents["self_attn.k_proj"]
+    v_parents = target_parents["self_attn.v_proj"]
+    o_parents = target_parents["self_attn.o_proj"]
+    balanced = q_parents == k_parents == v_parents == o_parents
+    missing_v_parents = q_parents - v_parents
+    gemma_key_value_tying = (
+        q_parents == k_parents == o_parents
+        and v_parents < q_parents
+        and all(
+            getattr(modules.get(parent), "use_alternative_attention", False)
+            and getattr(modules.get(parent), "v_proj", object()) is None
+            for parent in missing_v_parents
+        )
+    )
+    if not balanced and not gemma_key_value_tying:
         raise ValueError(f"unbalanced q/k/v/o target counts: {dict(suffix_counts)}")
     return targets
 

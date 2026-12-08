@@ -204,6 +204,25 @@ def _parameter_collection_sha256(parameters: list[Any], torch: Any) -> str:
     return digest.hexdigest()
 
 
+def text_only_forward_inputs(
+    model: Any,
+    *,
+    input_ids: Any,
+    attention_mask: Any,
+    labels: Any,
+    torch: Any,
+) -> dict[str, Any]:
+    inputs = {
+        "input_ids": input_ids,
+        "attention_mask": attention_mask,
+        "labels": labels,
+    }
+    model_type = str(getattr(getattr(model, "config", None), "model_type", ""))
+    if model_type.casefold() == "gemma4":
+        inputs["mm_token_type_ids"] = torch.zeros_like(input_ids)
+    return inputs
+
+
 def _mean_loss(model: Any, examples: list[dict[str, Any]], torch: Any) -> float:
     if not examples:
         raise ValueError("validation split has no examples")
@@ -215,9 +234,13 @@ def _mean_loss(model: Any, examples: list[dict[str, Any]], torch: Any) -> float:
             input_ids = torch.tensor([example["input_ids"]], device=device)
             labels = torch.tensor([example["labels"]], device=device)
             outputs = model(
-                input_ids=input_ids,
-                attention_mask=torch.ones_like(input_ids),
-                labels=labels,
+                **text_only_forward_inputs(
+                    model,
+                    input_ids=input_ids,
+                    attention_mask=torch.ones_like(input_ids),
+                    labels=labels,
+                    torch=torch,
+                )
             )
             if not torch.isfinite(outputs.loss):
                 raise RuntimeError(f"non-finite validation loss at SFT row {example['id']}")
@@ -284,7 +307,15 @@ def _train_stage(
         input_ids = torch.tensor([example["input_ids"]], device=device)
         labels = torch.tensor([example["labels"]], device=device)
         attention_mask = torch.ones_like(input_ids)
-        outputs = model(input_ids=input_ids, attention_mask=attention_mask, labels=labels)
+        outputs = model(
+            **text_only_forward_inputs(
+                model,
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                labels=labels,
+                torch=torch,
+            )
+        )
         loss = outputs.loss
         if not torch.isfinite(loss):
             raise RuntimeError(f"non-finite loss at SFT row {example['id']}")

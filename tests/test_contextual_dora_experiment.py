@@ -73,7 +73,11 @@ from experiments.contextual_dora.prepare_un_contexts import (
     _document_key,
     parse_un_thesaurus,
 )
-from experiments.contextual_dora.train import masked_sft_example, validate_sft_manifest
+from experiments.contextual_dora.train import (
+    masked_sft_example,
+    text_only_forward_inputs,
+    validate_sft_manifest,
+)
 from experiments.contextual_dora.validate_failure_data import validate_failure_data
 
 
@@ -1151,6 +1155,77 @@ def test_attention_targets_require_balanced_qkvo() -> None:
 
     with pytest.raises(ValueError, match="unbalanced"):
         attention_target_names(FakeModel())
+
+
+def test_attention_targets_allow_declared_gemma_key_value_tying() -> None:
+    class StandardAttention:
+        use_alternative_attention = False
+        v_proj = object()
+
+    class KeyValueTiedAttention:
+        use_alternative_attention = True
+        v_proj = None
+
+    class FakeModel:
+        def named_modules(self):
+            modules = []
+            for layer, attention in (
+                ("model.layers.0.self_attn", StandardAttention()),
+                ("model.layers.1.self_attn", KeyValueTiedAttention()),
+            ):
+                modules.append((layer, attention))
+                suffixes = ("q_proj", "k_proj", "o_proj")
+                if attention.v_proj is not None:
+                    suffixes += ("v_proj",)
+                modules.extend((f"{layer}.{suffix}", object()) for suffix in suffixes)
+            return modules
+
+    targets = attention_target_names(FakeModel())
+
+    assert len(targets) == 7
+    assert "model.layers.1.self_attn.v_proj" not in targets
+    assert "model.layers.1.self_attn.k_proj" in targets
+
+
+def test_text_only_gemma_training_uses_all_zero_multimodal_token_types() -> None:
+    class Config:
+        model_type = "gemma4"
+
+    class Model:
+        config = Config()
+
+    class Torch:
+        @staticmethod
+        def zeros_like(value):
+            return [0 for _ in value]
+
+    inputs = text_only_forward_inputs(
+        Model(),
+        input_ids=[11, 12, 13],
+        attention_mask=[1, 1, 1],
+        labels=[-100, 12, 13],
+        torch=Torch(),
+    )
+
+    assert inputs["mm_token_type_ids"] == [0, 0, 0]
+
+
+def test_text_only_non_gemma_training_does_not_add_multimodal_inputs() -> None:
+    class Config:
+        model_type = "qwen3_moe"
+
+    class Model:
+        config = Config()
+
+    inputs = text_only_forward_inputs(
+        Model(),
+        input_ids=[11],
+        attention_mask=[1],
+        labels=[11],
+        torch=object(),
+    )
+
+    assert "mm_token_type_ids" not in inputs
 
 
 def test_trainable_scope_allows_only_token_delta_and_dora() -> None:
