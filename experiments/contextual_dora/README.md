@@ -254,6 +254,13 @@ sbatch --export=ALL,PROJECT_DIR="$PWD",MODEL_KEY=qwen3-30b-a3b \
   experiments/slurm/run_contextual_dora_failure_mined.sbatch
 ```
 
+For this expanded failure-mined recovery run, the pretraining `base` versus
+`expanded_init` thresholds are diagnostic only. A failed comparison is written to
+`pretrain-diagnostic.json` but does not stop tier-64 training, because the initialized
+new-token rows have not yet received contextual updates. Structural input and
+parameter checks still stop immediately, and the posttraining validation gate still
+blocks held-out and fixed-test evaluation.
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any

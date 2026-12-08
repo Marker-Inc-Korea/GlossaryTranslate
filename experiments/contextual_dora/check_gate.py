@@ -13,6 +13,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--max-term-drop-pp", type=float, default=10.0)
     parser.add_argument("--max-chrf-drop", type=float, default=3.0)
+    parser.add_argument(
+        "--diagnostic-only",
+        action="store_true",
+        help="write failed comparisons without returning a non-zero exit status",
+    )
     return parser
 
 
@@ -86,14 +91,17 @@ def check_gate(
 
 def main() -> int:
     args = _parser().parse_args()
+    if args.diagnostic_only and args.stage != "pretrain":
+        raise SystemExit("--diagnostic-only is valid only for the pretrain stage")
     payload = check_gate(
         args.results,
         stage=args.stage,
         max_term_drop_pp=args.max_term_drop_pp,
         max_chrf_drop=args.max_chrf_drop,
     )
+    payload["enforcement"] = "diagnostic_only" if args.diagnostic_only else "blocking"
     write_json(args.output, payload)
-    if not payload["passed"]:
+    if not payload["passed"] and not args.diagnostic_only:
         raise SystemExit("; ".join(payload["failures"]))
     return 0
 

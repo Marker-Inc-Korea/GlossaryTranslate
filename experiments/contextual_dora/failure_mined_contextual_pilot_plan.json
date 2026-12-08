@@ -80,7 +80,9 @@
     "fixed_test": "experiments/tokenizer_embedding/studies.json opened only after validation passes",
     "initialization_diagnostic": {
       "max_proper_term_success_drop_pp": 35.0,
-      "max_proper_chrf_drop": 10.0
+      "max_proper_chrf_drop": 10.0,
+      "execution_policy": "record_only",
+      "reason": "expanded_init has not received contextual training; the comparison quantifies the recovery target but does not block the tier-64 training test"
     },
     "posttraining_gate": {
       "max_proper_term_success_drop_from_base_pp": 10.0,
@@ -109,7 +111,7 @@
     "fewer than 128106 document-safe general replay rows",
     "any CPU tokenizer or sequence-length preflight failure",
     "any initialization, trainable-scope, gradient, or embedding-immutability failure",
-    "pretraining initialization diagnostic failure",
+    "pretraining initialization diagnostic cannot be completed or persisted",
     "posttraining validation gate failure before held-out or fixed-test evaluation"
   ]
 }

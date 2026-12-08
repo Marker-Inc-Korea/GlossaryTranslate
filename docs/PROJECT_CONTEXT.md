@@ -101,6 +101,13 @@ checks for both models. Larger tiers are not backfilled when the frozen hard-pai
 inventory cannot complete them. See
 `reports/contextual-dora-failure-mined-data-expansion.md`.
 
+The first expanded tier-64 submission showed that Qwen's untrained
+`expanded_init` variant can regress sharply before receiving contextual updates. For
+this recovery experiment that comparison is now a recorded, non-blocking diagnostic;
+all structural training checks and the post-training validation gate remain
+blocking. The initial Qwen and partial Gemma attempts remain preserved, and resumed
+Slurm runs reuse only their ignored deterministic validation predictions.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0

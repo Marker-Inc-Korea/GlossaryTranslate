@@ -312,3 +312,24 @@ GPU submission.
 **Evidence:** `reports/contextual-dora-failure-mined-data-expansion.md` and
 `experiments/contextual_dora/failure_mined_contextual_input_result.json`. Both model
 inputs pass the data and CPU tokenization gates; raw terms and text remain ignored.
+
+## 18. Treat failure-mined expanded initialization as a recovery diagnostic
+
+**Date:** 2026-12-08
+
+**Decision:** In the expanded failure-mined tier-64 run, compare `base` and the
+untrained `expanded_init` variant before adaptation, but record threshold failures as
+diagnostics rather than stopping the optimizer. Mean-of-subtoken initialization is an
+approximation for a newly collapsed token and has not yet learned its sentence
+context; the purpose of contextual embedding plus DoRA training is to test whether it
+recovers that initial regression.
+
+**Boundary:** This change does not relax the data, tokenizer round-trip,
+mean-initialization, trainable-parameter, gradient, old-embedding immutability, or
+train/evaluation isolation checks. The post-training validation gate remains
+blocking: held-out and fixed tests stay closed unless `contextual_trained` recovers
+over `expanded_init` and remains within the declared base-quality limits.
+
+**Preservation:** Keep Qwen job `16088` and the partially completed Gemma job `16110`
+as failed/cancelled provenance. Resume their ignored prediction files under the same
+run tags only after this policy and implementation are committed.

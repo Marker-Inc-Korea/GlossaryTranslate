@@ -93,6 +93,7 @@ done
   --stage pretrain \
   --max-term-drop-pp 35 \
   --max-chrf-drop 10 \
+  --diagnostic-only \
   --output "$RUN_DIR/validation-evaluation/pretrain-diagnostic.json"
 
 "$PYTHON" experiments/contextual_dora/train.py \

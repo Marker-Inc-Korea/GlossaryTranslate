@@ -1,6 +1,7 @@
 import gzip
 import json
 import math
+import sys
 import zipfile
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from experiments.contextual_dora.candidate_analysis import (
     build_nested_tiers,
 )
 from experiments.contextual_dora.check_gate import check_gate
+from experiments.contextual_dora.check_gate import main as check_gate_main
 from experiments.contextual_dora.check_scaled_inputs import check_scaled_inputs
 from experiments.contextual_dora.common import (
     Candidate,
@@ -1287,6 +1289,57 @@ def test_pretrain_gate_rejects_large_expanded_init_regression(tmp_path: Path) ->
 
     assert gate["passed"] is False
     assert any("term success" in failure for failure in gate["failures"])
+
+
+def test_pretrain_diagnostic_only_records_failure_without_blocking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def evaluation(term_success: float, chrf: float) -> dict:
+        return {
+            "results": {
+                "Synthetic": {
+                    "metrics": {
+                        "modes": {
+                            "proper": {
+                                "term_success_rate": term_success,
+                                "chrf": chrf,
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    (tmp_path / "evaluation-base.json").write_text(
+        json.dumps(evaluation(0.80, 60.0)), encoding="utf-8"
+    )
+    (tmp_path / "evaluation-expanded_init.json").write_text(
+        json.dumps(evaluation(0.20, 50.0)), encoding="utf-8"
+    )
+    output = tmp_path / "pretrain-diagnostic.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "check_gate.py",
+            "--results",
+            str(tmp_path),
+            "--stage",
+            "pretrain",
+            "--max-term-drop-pp",
+            "35",
+            "--max-chrf-drop",
+            "10",
+            "--diagnostic-only",
+            "--output",
+            str(output),
+        ],
+    )
+
+    assert check_gate_main() == 0
+    diagnostic = json.loads(output.read_text(encoding="utf-8"))
+    assert diagnostic["passed"] is False
+    assert diagnostic["enforcement"] == "diagnostic_only"
 
 
 def test_posttrain_gate_requires_recovery_over_expanded_init(tmp_path: Path) -> None:
