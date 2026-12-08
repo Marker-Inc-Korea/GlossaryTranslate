@@ -11,6 +11,9 @@ from experiments.contextual_dora.audit_full_un_terms import (
     audit_corpus,
     build_pair_inventory,
 )
+from experiments.contextual_dora.build_failure_expansion_plan import (
+    build_expansion_plan,
+)
 from experiments.contextual_dora.build_failure_sft import build_failure_sft
 from experiments.contextual_dora.build_full_failure_mining_input import (
     build_failure_mining_input,
@@ -1081,6 +1084,103 @@ def test_full_failure_input_applies_coverage_only_and_exact_probe_count(
         [term["pair_id"] for term in row["proper_terms"]] == ["eligible"]
         for row in output_rows
     )
+
+
+def test_failure_expansion_plan_freezes_only_6_of_10_model_selections(
+    tmp_path: Path,
+) -> None:
+    source_template = tmp_path / "source-plan.json"
+    source_template.write_text(
+        json.dumps(
+            {
+                "inputs": {
+                    "evaluation_config": {"path": "studies.json", "sha256": "e" * 64},
+                    "unpc": {"expected_aligned_rows": 1, "files": {}},
+                    "wikimedia": {"files": []},
+                },
+                "quality_filters": {
+                    "minimum_characters": 20,
+                    "maximum_characters": 1400,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    selection_plan = tmp_path / "selection-plan.json"
+    selection_plan.write_text(
+        json.dumps(
+            {
+                "selection": {
+                    "minimum_scorable_documents": 10,
+                    "minimum_failed_documents": 6,
+                    "minimum_document_failure_rate": 0.6,
+                    "frequency_score": False,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    mining_documents = tmp_path / "mining-documents.txt"
+    mining_documents.write_text("doc-a\ndoc-b\n", encoding="utf-8")
+    selected_paths = {}
+    manifest_paths = {}
+    for model_key in ("qwen3-30b-a3b", "gemma4-31b"):
+        model_root = tmp_path / model_key
+        model_root.mkdir()
+        selected = model_root / "selected_pairs.jsonl"
+        selected.write_text(
+            json.dumps(
+                {
+                    "pair_id": f"{model_key}-pair",
+                    "selected": True,
+                    "scored_documents": 10,
+                    "failed_documents": 6,
+                    "document_failure_rate": 0.6,
+                    "selection_reason": (
+                        "base_expected_target_omission_rate_meets_threshold"
+                    ),
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        manifest = model_root / "selection_manifest.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "uses_frequency_or_token_saving_score": False,
+                    "min_scorable_documents": 10,
+                    "min_document_failure_rate": 0.6,
+                    "counts": {"scored_pairs": 1, "selected_pairs": 1},
+                    "outputs": {
+                        "selected_pairs": {"sha256": sha256_file(selected)}
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        selected_paths[model_key] = selected
+        manifest_paths[model_key] = manifest
+
+    plan = build_expansion_plan(
+        source_template_path=source_template,
+        selection_plan_path=selection_plan,
+        selected_paths=selected_paths,
+        selection_manifest_paths=manifest_paths,
+        mining_documents_path=mining_documents,
+        output_root="results/v3/data",
+        root=tmp_path,
+        expected_scored_pairs=1,
+    )
+
+    assert plan["selection"]["model_specific_pairs"] == {
+        "qwen3-30b-a3b": 1,
+        "gemma4-31b": 1,
+    }
+    assert plan["selection"]["frequency_or_token_saving_difficulty_score"] is False
+    assert plan["data_sufficiency_gate"]["minimum_train_rows"] == 430_880
+    assert plan["data_sufficiency_gate"]["minimum_train_ready_pairs"] == 64
+    assert plan["inputs"]["mining_documents"]["count"] == 2
 
 
 @pytest.mark.parametrize(
