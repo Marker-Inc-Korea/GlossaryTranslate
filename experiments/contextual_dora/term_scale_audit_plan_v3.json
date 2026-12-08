@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "scope": "data-only audit of the complete declared UN Thesaurus inventory before a separately committed model-specific base-failure mining run",
+  "predecessor_preservation": "The v1/v2 failure-mining term sets, expanded datasets, partial training runs, and reports remain unchanged. This is a separately named v3 successor.",
+  "inventory": {
+    "source": "United Nations Thesaurus 2026-10-15",
+    "sha256": "b517b15f6c3b2595393af793d7d474a70cfbbcca2e9ee0056b9eb86ff7cca604",
+    "schemes": ["05", "08", "10", "18"],
+    "directions": ["en-es", "en-ru", "en-zh", "zh-en"],
+    "expected_pair_count": 6161,
+    "sampled_context_annotations_used_as_inventory": false
+  },
+  "corpus": {
+    "source": "United Nations Parallel Corpus v1.0 six-way",
+    "expected_aligned_rows": 11365709,
+    "extracted_file_sha256": {
+      "ids": "748a555e07990d1d50cf66aa880700af6a319eae5c0c50565b10c35ee1dac90f",
+      "en": "7a3705fb0f917a157252dfa8267fd860774d353fa8e0b5e44e97334d8fffdbd2",
+      "es": "6b15e12b8b127a1516482908d1594fd90536e3d58842dc3b0f1a6a08275ac15a",
+      "ru": "44f1444ccad2ab4afbbc1de08135cdc90ef5203a5eeb89d1ebf2bf12c6fba0f1",
+      "zh": "a06a2a7141a767c107bc66e579bdb5706b03e295be855aad9df8d8e8036847d5"
+    },
+    "character_length": [20, 1400],
+    "fixed_tico_wmt_source_fingerprints_excluded_from_probes": true
+  },
+  "matching": {
+    "source": "NFC casefolded trie; longest non-overlapping source surface; ASCII boundaries; English inflections disabled",
+    "target": "NFC casefolded literal expected target with ASCII boundaries",
+    "counts": ["source rows", "reference rows", "distinct reference documents"],
+    "frequency_or_token_saving_used_as_difficulty": false
+  },
+  "probe_candidates": {
+    "documents_per_pair_cap": 10,
+    "document_unit": "one deterministic representative aligned row per pair and document",
+    "seed": "full-un-failure-mining-v3",
+    "selection_role": "base failure mining only; every used document will be excluded from training, validation, and test"
+  },
+  "post_audit_decision": {
+    "coverage_is_only_a_data_sufficiency_filter": true,
+    "difficulty_rule": "Only distinct-document base/no-term outputs that omit an expected target present in the reference may make a pair hard.",
+    "original_method_check": "Report the exact ten-document 6-of-10 omission rule before choosing the training tier.",
+    "next_gpu_gate": "Commit the aggregate audit result, fixed coverage floor, exact model-specific mining input hashes, output paths, and stop conditions before submitting base inference."
+  },
+  "artifacts": {
+    "code": "experiments/contextual_dora/audit_full_un_terms.py",
+    "slurm_script": "experiments/slurm/run_full_un_term_audit_v3.sbatch",
+    "ignored_root": "results/contextual-dora-term-scale-audit-v3",
+    "inventory": "results/contextual-dora-term-scale-audit-v3/all-pairs.jsonl",
+    "coverage": "results/contextual-dora-term-scale-audit-v3/full-un-pair-coverage.jsonl",
+    "probe_candidates": "results/contextual-dora-term-scale-audit-v3/probe-candidates.jsonl",
+    "summary": "results/contextual-dora-term-scale-audit-v3/full-un-coverage-summary.json"
+  }
+}

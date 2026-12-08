@@ -333,3 +333,34 @@ over `expanded_init` and remains within the declared base-quality limits.
 **Preservation:** Keep Qwen job `16088` and the partially completed Gemma job `16110`
 as failed/cancelled provenance. Resume their ignored prediction files under the same
 run tags only after this policy and implementation are committed.
+
+## 19. Audit the complete termbase before a new failure-mined successor
+
+**Date:** 2026-12-08
+
+**Decision:** Preserve the frozen v2 hard-term experiment and start any larger
+failure-mined successor under a separate v3 name. Its candidate population begins
+with every unambiguous pair in the four declared UN Thesaurus schemes and four
+translation directions, not only the pairs annotated in the earlier 107,720-row
+sample. Scan all 11,365,709 aligned UN rows to count source occurrences, expected
+target occurrences, and distinct documents before fixing the next coverage floor.
+
+**Reason:** The earlier 2,085-pair audit inherited a sample-dependent inventory from
+the scaled contextual data. The declared termbase contains 6,161 directional pairs;
+starting from the smaller set reverses the intended order of term inventory, data
+support filtering, and model-difficulty measurement.
+
+**Selection boundary:** Document frequency is only a data-sufficiency filter. It
+cannot establish or rank difficulty. For every pair retained after the audit, use
+independent document probes and select it only from the rate at which deterministic
+model-specific `base`/`no_term` outputs omit an expected target that is present in the
+reference. Report the original ten-document, six-omission rule explicitly. Token
+savings, string length, and frequency remain ineligible as difficulty scores.
+
+**Execution:** The audit is CPU-only and retains up to ten deterministically chosen
+reference-matched documents per pair so a second corpus scan is unnecessary. Fixed
+TICO/WMT source fingerprints are excluded from probes, and every probe document used
+for inference must later be excluded from train, validation, and test. Raw term
+strings, sentences, and probe candidates remain ignored. Commit the aggregate audit,
+the exact next mining input hashes, and all GPU paths and stop conditions before any
+new model inference or training submission.

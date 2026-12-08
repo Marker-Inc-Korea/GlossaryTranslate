@@ -7,6 +7,10 @@ from pathlib import Path
 
 import pytest
 
+from experiments.contextual_dora.audit_full_un_terms import (
+    audit_corpus,
+    build_pair_inventory,
+)
 from experiments.contextual_dora.build_failure_sft import build_failure_sft
 from experiments.contextual_dora.build_scaled_sft import build_scaled_sft
 from experiments.contextual_dora.build_sft import build_sft_rows
@@ -878,6 +882,96 @@ def test_un_thesaurus_parser_keeps_language_labels_and_scheme(tmp_path: Path) ->
     assert concepts[0].scheme == "10"
     assert concepts[0].domain == "medical and public health"
     assert concepts[0].labels["zh"] == "医学"
+
+
+def test_full_un_audit_starts_from_termbase_and_keeps_independent_probes(
+    tmp_path: Path,
+) -> None:
+    termbase = tmp_path / "terms.ttl"
+    termbase.write_text(
+        ':1001 skos:inScheme :10 .\n'
+        ':1001 skos:prefLabel "BANK"@en, "BANCO"@es .\n'
+        ':1002 skos:inScheme :10 .\n'
+        ':1002 skos:prefLabel "CENTRAL BANK"@en, "BANCO CENTRAL"@es .\n',
+        encoding="utf-8",
+    )
+    inventory = build_pair_inventory(
+        termbase,
+        directions=("en-es",),
+        schemes=("10",),
+    )
+    rows = [
+        (
+            "doc-a.xml#s1",
+            "The central bank published a report.",
+            "El banco central publicó un informe.",
+        ),
+        (
+            "doc-a.xml#s2",
+            "The central bank acted again.",
+            "El banco central volvió a actuar.",
+        ),
+        (
+            "doc-b.xml#s1",
+            "The central bank changed policy.",
+            "La institución cambió su política.",
+        ),
+        (
+            "doc-c.xml#s1",
+            "A central bank can intervene.",
+            "Un banco central puede intervenir.",
+        ),
+    ]
+    ids = tmp_path / "ids"
+    ids.write_text("".join(f"{row[0]}\n" for row in rows), encoding="utf-8")
+    paths = {}
+    for language, index in {"en": 1, "es": 2}.items():
+        path = tmp_path / language
+        path.write_text("".join(f"{row[index]}\n" for row in rows), encoding="utf-8")
+        paths[language] = path
+    for language in ("ru", "zh"):
+        path = tmp_path / language
+        path.write_text("Текст.\n" * len(rows), encoding="utf-8")
+        paths[language] = path
+
+    output_root = tmp_path / "audit"
+    summary = audit_corpus(
+        ids=ids,
+        language_paths=paths,
+        pairs=inventory,
+        evaluation_hashes=set(),
+        output_root=output_root,
+        min_characters=1,
+        max_characters=1_400,
+        probe_documents=1,
+        probe_seed="test-seed",
+        progress_rows=100,
+    )
+    coverage = {
+        row["pair_id"]: row
+        for row in (
+            json.loads(line)
+            for line in (output_root / "full-un-pair-coverage.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        )
+    }
+    by_source = {row.source.casefold(): coverage[row.pair_id] for row in inventory.values()}
+    probes = [
+        json.loads(line)
+        for line in (output_root / "probe-candidates.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+
+    assert summary["pair_inventory"] == 2
+    assert by_source["central bank"]["source_rows"] == 4
+    assert by_source["central bank"]["reference_rows"] == 3
+    assert by_source["central bank"]["reference_documents"] == 2
+    assert by_source["central bank"]["probe_documents"] == 1
+    assert by_source["bank"]["source_rows"] == 0
+    assert len(probes) == 1
+    assert len(probes[0]["proper_terms"]) == 1
 
 
 @pytest.mark.parametrize(
