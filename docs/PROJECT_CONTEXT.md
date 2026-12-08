@@ -114,6 +114,17 @@ text-only batches. The experiment now accepts only those explicitly declared K=V
 layers and supplies the processor-equivalent all-zero text token types; prior failed
 jobs remain preserved and no optimizer update from them is reused.
 
+The separate full-corpus v3 audit starts from all 6,161 declared directional term
+pairs rather than a sample-derived inventory. Of 4,399 reference-matched pairs, 1,385
+have at least 75 independent documents and were scored on ten deterministic held-out
+documents per model. The exact 6-of-10 expected-target omission rule selected 315
+Qwen pairs and 289 Gemma pairs, with no frequency or token-saving difficulty score.
+The selections and 4,874 inference documents are now frozen by hash. Their next
+data-only stage scans every declared UN alignment plus Wikimedia, excludes all mining
+and fixed-evaluation overlap, and requires at least 430,880 training rows and 64
+train-ready pairs per model before a 256-token contextual embedding+DoRA run can be
+staged. Raw terms, predictions, context text, and learned artifacts remain ignored.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0

@@ -388,3 +388,40 @@ optimizer update on, respectively, the overly strict projection-count assertion 
 the pinned Transformers training-time `mm_token_type_ids` requirement. Preserve both
 failed runs. The fix follows the checkpoint and processor contracts rather than
 inventing a value projection or disabling Gemma's causal-mask validation.
+
+## 21. Freeze the full-corpus 6-of-10 hard-term sets before context expansion
+
+**Date:** 2026-12-08
+
+**Decision:** Apply the declared 75-reference-document coverage floor to the complete
+6,161-pair directional UN Thesaurus inventory, then score exactly ten independent
+documents for each of the 1,385 eligible pairs. Select a model-specific pair only when
+the expected target occurs in every reference and deterministic `base`/`no_term`
+output omits it in at least six of ten documents. This freezes 315 Qwen pairs and 289
+Gemma pairs; 228 are shared, while the model-specific union contains 376 pairs.
+
+**Selection boundary:** Frequency and document frequency establish data availability
+only. Token savings, string length, frequency, and cross-model agreement do not score
+difficulty, add semantic pairs, or change the 6-of-10 threshold. Preserve all 4,874
+probe documents as inference-only exclusions. Independent rescoring reproduced every
+stored pair row and SHA-256 for both models before the selections were frozen.
+
+**Data and scale gate:** Scan all 11,365,709 declared UN alignments plus the separately
+declared Wikimedia Content Translation files for the frozen model-specific pairs.
+Require source and expected-target occurrence, split whole documents 80/10/10 with
+seed `failure-selected-data-v3`, exclude the mining documents and fixed evaluation,
+and reject exact bilingual duplicates. Each model must have at least 430,880 training
+rows and 64 train-ready pairs; a train-ready pair retains at least 50 training rows,
+30 training documents, five validation documents, and five test documents.
+
+**Tokenizer implication:** Before context-frequency filtering, the frozen sets yield
+450 eligible fragmented Qwen surfaces and 432 Gemma surfaces. Both support complete
+64/128/256 tiers but not 512. Use the largest complete context-supported tier without
+frequency-selected semantic backfill; do not add terms merely to reach a round quota.
+
+**Evidence and execution:** The committed expansion declaration is
+`experiments/contextual_dora/failure_mined_data_expansion_plan_v3.json`. Raw selected
+terms, predictions, parallel text, and adapters remain ignored. Run the CPU expansion
+and its independent leak checks through
+`experiments/slurm/run_failure_context_expansion_v3.sbatch` before declaring any GPU
+training paths.

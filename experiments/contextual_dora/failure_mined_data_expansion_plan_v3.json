@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "scope": "full-corpus context expansion for model-specific v3 term pairs selected only by deterministic base expected-target omissions",
+  "selection_source": "frozen_model_specific_base_failure_mining_v3",
+  "selection": {
+    "frozen": true,
+    "model_specific_pairs": {
+      "qwen3-30b-a3b": 315,
+      "gemma4-31b": 289
+    },
+    "expected_target_present_in_reference": true,
+    "base_no_term_output_omission": {
+      "documents_per_pair": 10,
+      "minimum_omissions": 6,
+      "minimum_rate": 0.6
+    },
+    "frequency_or_token_saving_difficulty_score": false,
+    "semantic_backfill": false
+  },
+  "inputs": {
+    "selection_plan": {
+      "path": "experiments/contextual_dora/failure_mined_plan_v3.json",
+      "sha256": "73980ea75f54743ff84658f6b8ec1205d91191b354d71ded485223f4e4fcf316"
+    },
+    "selected_pairs": {
+      "qwen3-30b-a3b": {
+        "path": "results/contextual-dora-failure-mined-v3/mining/qwen3-30b-a3b/selected_pairs.jsonl",
+        "sha256": "19c0ed144b97048e2368b6a85cfbf7e09c7cc7b5b26f9c8ce215d451c8503fe0",
+        "pairs": 315,
+        "selection_manifest": {
+          "path": "results/contextual-dora-failure-mined-v3/mining/qwen3-30b-a3b/selection_manifest.json",
+          "sha256": "a2ca6c4bee76a6920e00b0d92738f2c95aa436e63fa900d47222f4b19702c020"
+        }
+      },
+      "gemma4-31b": {
+        "path": "results/contextual-dora-failure-mined-v3/mining/gemma4-31b/selected_pairs.jsonl",
+        "sha256": "0e4eece56417819d1507536c058fe2b3eec14b24e25c28f700b74490f69cd619",
+        "pairs": 289,
+        "selection_manifest": {
+          "path": "results/contextual-dora-failure-mined-v3/mining/gemma4-31b/selection_manifest.json",
+          "sha256": "6f5cd9afec5a515112c35be557ae421e44c78611a7a9a63493145a0727a599b7"
+        }
+      }
+    },
+    "mining_documents": {
+      "path": "results/contextual-dora-failure-mined-v3/mining/documents.txt",
+      "sha256": "624b0d36148c963ac3462506234400acb6ff1ae0ca1827c4508704aeba6cf4a6",
+      "count": 4874
+    },
+    "evaluation_config": {
+      "path": "experiments/tokenizer_embedding/studies.json",
+      "sha256": "e08710978c03f242b54460a51eb94554015115ffd63292d699b05fd9165b33c2"
+    },
+    "unpc": {
+      "role": "scan every six-way alignment rather than only the original deterministic 127720-row sample",
+      "expected_aligned_rows": 11365709,
+      "files": {
+        "ids": {
+          "path": "/tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.ids",
+          "sha256": "748a555e07990d1d50cf66aa880700af6a319eae5c0c50565b10c35ee1dac90f"
+        },
+        "en": {
+          "path": "/tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.en",
+          "sha256": "7a3705fb0f917a157252dfa8267fd860774d353fa8e0b5e44e97334d8fffdbd2"
+        },
+        "es": {
+          "path": "/tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.es",
+          "sha256": "6b15e12b8b127a1516482908d1594fd90536e3d58842dc3b0f1a6a08275ac15a"
+        },
+        "ru": {
+          "path": "/tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.ru",
+          "sha256": "44f1444ccad2ab4afbbc1de08135cdc90ef5203a5eeb89d1ebf2bf12c6fba0f1"
+        },
+        "zh": {
+          "path": "/tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.zh",
+          "sha256": "a06a2a7141a767c107bc66e579bdb5706b03e295be855aad9df8d8e8036847d5"
+        }
+      }
+    },
+    "wikimedia": {
+      "dump_date": "2026-12-04",
+      "license": "CC BY-SA 4.0",
+      "document_key": "the article/translation identifier before the slash in each record id",
+      "files": [
+        {
+          "direction": "en-es",
+          "path": "/tmp/glossaryrag-public-data/wikimedia-contenttranslation-20261204/cx-corpora.en2es.text.json.gz",
+          "url": "https://dumps.wikimedia.org/other/contenttranslation/20261204/cx-corpora.en2es.text.json.gz",
+          "sha256": "7c80feee9f3b66ca9733af3c8b268136c18b80a33ea21d4e7ac2091afc3b86c3"
+        },
+        {
+          "direction": "en-ru",
+          "path": "/tmp/glossaryrag-public-data/wikimedia-contenttranslation-20261204/cx-corpora.en2ru.text.json.gz",
+          "url": "https://dumps.wikimedia.org/other/contenttranslation/20261204/cx-corpora.en2ru.text.json.gz",
+          "sha256": "fb42f10db94ba98f839f5a5a645eec012cc45e92f06ac57972ad9789dc88f574"
+        },
+        {
+          "direction": "en-zh",
+          "path": "/tmp/glossaryrag-public-data/wikimedia-contenttranslation-20261204/cx-corpora.en2zh.text.json.gz",
+          "url": "https://dumps.wikimedia.org/other/contenttranslation/20261204/cx-corpora.en2zh.text.json.gz",
+          "sha256": "522ec86c7da368d8a213d11e1ca522118cd0ab0eee4d772d4137ea58e78994b9"
+        },
+        {
+          "direction": "zh-en",
+          "path": "/tmp/glossaryrag-public-data/wikimedia-contenttranslation-20261204/cx-corpora.zh2en.text.json.gz",
+          "url": "https://dumps.wikimedia.org/other/contenttranslation/20261204/cx-corpora.zh2en.text.json.gz",
+          "sha256": "ec7572c5903d9d99538c1436bfe5a4db2394caf9d9b5b5dc5a7d6eeab02152a0"
+        }
+      ]
+    }
+  },
+  "quality_filters": {
+    "minimum_characters": 20,
+    "maximum_characters": 1400,
+    "source_selected_term_required": true,
+    "expected_target_in_reference_required": true,
+    "empty_rows_excluded": true,
+    "identical_cross_language_wikimedia_rows_excluded": true,
+    "exact_bilingual_duplicates_excluded_per_model": true,
+    "fixed_evaluation_source_fingerprints_excluded": true,
+    "failure_mining_documents_excluded_from_all_unpc_rows": true
+  },
+  "split": {
+    "method": "document SHA-256",
+    "seed": "failure-selected-data-v3",
+    "train_ratio": 0.8,
+    "validation_ratio": 0.1,
+    "test_ratio": 0.1
+  },
+  "data_sufficiency_gate": {
+    "minimum_train_rows": 430880,
+    "minimum_train_ready_pairs": 64,
+    "train_ready_pair": {
+      "minimum_train_rows": 50,
+      "minimum_train_documents": 30,
+      "minimum_validation_documents": 5,
+      "minimum_test_documents": 5
+    },
+    "reason": "match the 430,880-row aggregate reference-method scale and retain at least 64 independently document-supported hard pairs"
+  },
+  "output_root": "results/contextual-dora-failure-mined-v3-expanded/data",
+  "stop_conditions": [
+    "any selected-pair or selection-manifest SHA-256 mismatch",
+    "any pair selected by a score other than the ten-document 6-of-10 base omission rule",
+    "any failure-mining document in an expanded UN split",
+    "any fixed TICO/WMT source fingerprint in output",
+    "any document overlap across train, validation, and test",
+    "fewer than 430880 training rows or fewer than 64 train-ready pairs"
+  ],
+  "gpu_work": false,
+  "raw_text_redistributed": false
+}
