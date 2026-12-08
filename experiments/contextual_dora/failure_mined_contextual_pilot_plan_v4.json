@@ -39,7 +39,12 @@
   },
   "candidate_analysis": {
     "model_specific": true,
-    "tiers": [64, 128, 256, 512],
+    "tiers": [
+      64,
+      128,
+      256,
+      512
+    ],
     "training_tier": 256,
     "largest_tier_policy": "Use 256 only when complete for both models; never backfill with a term outside the frozen base-omission selections.",
     "score": "log1p(count) * (1 + token_saving) * sqrt(min(char_len, 12)) * side_bonus",
@@ -52,8 +57,14 @@
       "256": 20,
       "512": 10
     },
-    "character_length": [2, 32],
-    "old_subtoken_count": [2, 16],
+    "character_length": [
+      2,
+      32
+    ],
+    "old_subtoken_count": [
+      2,
+      16
+    ],
     "counting": "training-split proper_terms annotations only",
     "root": "results/contextual-dora-failure-mined-v4-expanded/candidates/{model_key}"
   },
@@ -70,10 +81,14 @@
     "root": "results/contextual-dora-failure-mined-v4-expanded/sft/{model_key}",
     "data": "results/contextual-dora-failure-mined-v4-expanded/sft/{model_key}/tier-256.jsonl",
     "manifest": "results/contextual-dora-failure-mined-v4-expanded/sft/{model_key}/tier-256.manifest.json",
-    "cpu_tokenization_preflight": "results/contextual-dora-failure-mined-v4-expanded/sft/{model_key}/tier-256.tokenization.json"
+    "cpu_tokenization_preflight": "results/contextual-dora-failure-mined-v4-expanded/sft/{model_key}/tier-256.tokenization.json",
+    "preparation_script": "experiments/slurm/run_failure_input_preparation_v4.sbatch"
   },
   "training": {
-    "models": ["qwen3-30b-a3b", "gemma4-31b"],
+    "models": [
+      "qwen3-30b-a3b",
+      "gemma4-31b"
+    ],
     "parallel_jobs": 2,
     "gpu_per_model": 1,
     "gpu_policy": "Slurm only; submit onto the two approved RTX PRO 6000 devices, require the exact scheduler-visible UUID at runtime, and never use the prohibited physical GPU 0.",
@@ -83,12 +98,17 @@
     "validation_loss_example_cap": 512,
     "expected_training_duration": "approximately five hours per model based on the preserved Qwen 60,000-example run; evaluation and model load add runtime",
     "max_length": 2048,
-    "dora_targets": ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.o_proj"],
+    "dora_targets": [
+      "self_attn.q_proj",
+      "self_attn.k_proj",
+      "self_attn.v_proj",
+      "self_attn.o_proj"
+    ],
     "dora_rank": 16,
     "dora_alpha": 32,
     "dora_dropout": 0.05,
-    "dora_learning_rate": 0.00006,
-    "embedding_learning_rate": 0.00003,
+    "dora_learning_rate": 6e-05,
+    "embedding_learning_rate": 3e-05,
     "gradient_accumulation": 16,
     "warmup_ratio": 0.03,
     "min_lr_ratio": 0.15,
@@ -99,8 +119,15 @@
     "minimum_free_gpu_memory_gib": 88
   },
   "evaluation": {
-    "variants": ["base", "expanded_init", "contextual_trained"],
-    "modes": ["no_term", "proper"],
+    "variants": [
+      "base",
+      "expanded_init",
+      "contextual_trained"
+    ],
+    "modes": [
+      "no_term",
+      "proper"
+    ],
     "paired_and_deterministic": true,
     "validation": "document-disjoint v4 validation rows, 100 per available direction",
     "heldout": "v4 test rows opened only after validation passes",

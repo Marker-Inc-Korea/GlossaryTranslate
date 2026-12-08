@@ -488,8 +488,11 @@ frequency, fragmentation, and token saving only rank token surfaces after their
 semantic pair has passed the frozen 6-of-10 base-omission rule; they still cannot add
 or classify a difficult semantic term.
 
-**Execution:** CPU input validation must prove the balanced prefix and tokenizer
-round-trip before GPU submission. The GPU script then verifies the same exposure
+**Execution:** The committed CPU Slurm entry point
+`experiments/slurm/run_failure_input_preparation_v4.sbatch` builds the model-specific
+tiers, balanced SFT, evaluation splits, and tokenizer preflight without using a GPU.
+CPU input validation must prove the balanced prefix and tokenizer round-trip before
+GPU submission. The GPU script then verifies the same exposure
 floor, the exact Slurm-assigned GPU UUID before CUDA initialization, trainable scope,
 first-step gradients, old-row immutability, and stage-2 new-row immutability. The
 attempt evidence and declared training paths are
