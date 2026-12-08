@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from experiments.contextual_dora.common import read_json, sha256_file
+from experiments.contextual_dora.common import read_json, read_jsonl, sha256_file
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -19,6 +19,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--tokenization-preflight", type=Path, required=True)
     parser.add_argument("--validation-config", type=Path, required=True)
     parser.add_argument("--heldout-config", type=Path, required=True)
+    parser.add_argument("--expected-tier-size", type=int, default=64)
+    parser.add_argument("--expected-stage1-rows", type=int, default=302_774)
+    parser.add_argument("--expected-stage2-rows", type=int, default=128_106)
+    parser.add_argument("--expected-validation-rows", type=int, default=4_500)
     return parser
 
 
@@ -32,16 +36,29 @@ def check_failure_inputs(
     tokenization_preflight_path: Path,
     validation_config_path: Path,
     heldout_config_path: Path,
+    expected_tier_size: int = 64,
+    expected_stage1_rows: int = 302_774,
+    expected_stage2_rows: int = 128_106,
+    expected_validation_rows: int = 4_500,
 ) -> dict[str, Any]:
+    if expected_tier_size not in {64, 128, 256, 512}:
+        raise ValueError(f"unsupported expected tier size: {expected_tier_size}")
+    if min(
+        expected_stage1_rows,
+        expected_stage2_rows,
+        expected_validation_rows,
+    ) < 1:
+        raise ValueError("expected SFT stage sizes must be positive")
     data = read_json(data_manifest_path)
     data_preflight = read_json(data_preflight_path)
     sft = read_json(sft_manifest_path)
     tokenization = read_json(tokenization_preflight_path)
     expected_stages = {
-        "contextual": 302_774,
-        "general_replay": 128_106,
-        "validation": 4_500,
+        "contextual": expected_stage1_rows,
+        "general_replay": expected_stage2_rows,
+        "validation": expected_validation_rows,
     }
+    actual_tier_size = sum(1 for _ in read_jsonl(tier_path))
     data_train = data.get("outputs", {}).get("train", {})
     checks = {
         "data_gate": data.get("data_sufficiency", {}).get("status") == "PASS",
@@ -58,6 +75,8 @@ def check_failure_inputs(
         .get("sha256")
         == data_train.get("sha256"),
         "tier_hash": sft.get("tier", {}).get("sha256") == sha256_file(tier_path),
+        "tier_rows": actual_tier_size == expected_tier_size,
+        "sft_tier_size": sft.get("tier_size") == expected_tier_size,
         "sft_hash": sft.get("output", {}).get("sha256") == sha256_file(sft_path),
         "sft_overlap_zero": sft.get("evaluation_overlap_count") == 0,
         "sft_document_overlap_zero": sft.get("document_overlap_count") == 0,
@@ -75,8 +94,10 @@ def check_failure_inputs(
             "config_sha256"
         )
         == sha256_file(heldout_config_path),
-        "new_token_count": tokenization.get("new_token_count") == 64,
-        "new_tokens_observed": tokenization.get("new_tokens_observed_in_stage1") == 64,
+        "new_token_count": tokenization.get("new_token_count")
+        == expected_tier_size,
+        "new_tokens_observed": tokenization.get("new_tokens_observed_in_stage1")
+        == expected_tier_size,
     }
     failed = sorted(name for name, passed in checks.items() if not passed)
     if failed:
@@ -95,6 +116,10 @@ def main() -> int:
         tokenization_preflight_path=args.tokenization_preflight,
         validation_config_path=args.validation_config,
         heldout_config_path=args.heldout_config,
+        expected_tier_size=args.expected_tier_size,
+        expected_stage1_rows=args.expected_stage1_rows,
+        expected_stage2_rows=args.expected_stage2_rows,
+        expected_validation_rows=args.expected_validation_rows,
     )
     return 0
 

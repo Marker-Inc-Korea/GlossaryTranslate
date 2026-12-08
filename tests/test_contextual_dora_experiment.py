@@ -24,6 +24,7 @@ from experiments.contextual_dora.candidate_analysis import (
     analyze_candidates,
     build_nested_tiers,
 )
+from experiments.contextual_dora.check_failure_inputs import check_failure_inputs
 from experiments.contextual_dora.check_gate import check_gate
 from experiments.contextual_dora.check_gate import main as check_gate_main
 from experiments.contextual_dora.check_scaled_inputs import check_scaled_inputs
@@ -1449,6 +1450,97 @@ def test_sft_manifest_validation_checks_data_and_tier_hashes(tmp_path: Path) -> 
     sft.write_text('{"id":"changed"}\n', encoding="utf-8")
     with pytest.raises(ValueError, match="output hash mismatch"):
         validate_sft_manifest(manifest, sft_path=sft, tier_path=tier)
+
+
+def test_failure_input_check_accepts_declared_non64_tier(tmp_path: Path) -> None:
+    tier = tmp_path / "tier.jsonl"
+    sft = tmp_path / "sft.jsonl"
+    validation = tmp_path / "validation.json"
+    heldout = tmp_path / "heldout.json"
+    tier.write_text(
+        "".join(json.dumps({"token": f"term-{index}"}) + "\n" for index in range(128)),
+        encoding="utf-8",
+    )
+    sft.write_text('{"id":"row"}\n', encoding="utf-8")
+    validation.write_text("[]\n", encoding="utf-8")
+    heldout.write_text("[]\n", encoding="utf-8")
+    focused_train_hash = "a" * 64
+    data_manifest = tmp_path / "data.json"
+    data_manifest.write_text(
+        json.dumps(
+            {
+                "data_sufficiency": {"status": "PASS"},
+                "fixed_evaluation_overlap_count": 0,
+                "split": {"document_overlap": 0},
+                "outputs": {"train": {"sha256": focused_train_hash}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    data_preflight = tmp_path / "data-preflight.json"
+    data_preflight.write_text(
+        json.dumps(
+            {
+                "passed": True,
+                "manifest": {"sha256": sha256_file(data_manifest)},
+            }
+        ),
+        encoding="utf-8",
+    )
+    sft_manifest = tmp_path / "sft-manifest.json"
+    sft_manifest.write_text(
+        json.dumps(
+            {
+                "focused_data": {"train": {"sha256": focused_train_hash}},
+                "tier": {"sha256": sha256_file(tier)},
+                "tier_size": 128,
+                "output": {"sha256": sha256_file(sft)},
+                "evaluation_overlap_count": 0,
+                "document_overlap_count": 0,
+                "stages": {
+                    "contextual": 50_000,
+                    "general_replay": 10_000,
+                    "validation": 512,
+                },
+                "validation_evaluation": {
+                    "config_sha256": sha256_file(validation)
+                },
+                "heldout_evaluation": {"config_sha256": sha256_file(heldout)},
+            }
+        ),
+        encoding="utf-8",
+    )
+    tokenization = tmp_path / "tokenization.json"
+    tokenization.write_text(
+        json.dumps(
+            {
+                "passed": True,
+                "tier": {"sha256": sha256_file(tier)},
+                "sft": {"sha256": sha256_file(sft)},
+                "new_token_count": 128,
+                "new_tokens_observed_in_stage1": 128,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = check_failure_inputs(
+        data_manifest_path=data_manifest,
+        data_preflight_path=data_preflight,
+        tier_path=tier,
+        sft_path=sft,
+        sft_manifest_path=sft_manifest,
+        tokenization_preflight_path=tokenization,
+        validation_config_path=validation,
+        heldout_config_path=heldout,
+        expected_tier_size=128,
+        expected_stage1_rows=50_000,
+        expected_stage2_rows=10_000,
+        expected_validation_rows=512,
+    )
+
+    assert result["passed"] is True
+    assert result["checks"]["tier_rows"] is True
 
 
 def test_scaled_input_check_links_all_ignored_manifests(tmp_path: Path) -> None:
