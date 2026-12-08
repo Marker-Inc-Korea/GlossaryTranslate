@@ -264,6 +264,8 @@ class ExpandedWriter:
         split_seed: str,
         validation_ratio: float,
         test_ratio: float,
+        selection_source: str,
+        data_sufficiency_gate: Mapping[str, Any],
     ) -> None:
         self.output_root = output_root
         self.model_pair_ids = model_pair_ids
@@ -271,6 +273,22 @@ class ExpandedWriter:
         self.split_seed = split_seed
         self.validation_ratio = validation_ratio
         self.test_ratio = test_ratio
+        self.selection_source = selection_source
+        self.minimum_train_rows = int(data_sufficiency_gate["minimum_train_rows"])
+        self.minimum_train_ready_pairs = int(
+            data_sufficiency_gate["minimum_train_ready_pairs"]
+        )
+        train_ready_pair = data_sufficiency_gate["train_ready_pair"]
+        self.minimum_pair_train_rows = int(train_ready_pair["minimum_train_rows"])
+        self.minimum_pair_train_documents = int(
+            train_ready_pair["minimum_train_documents"]
+        )
+        self.minimum_pair_validation_documents = int(
+            train_ready_pair["minimum_validation_documents"]
+        )
+        self.minimum_pair_test_documents = int(
+            train_ready_pair["minimum_test_documents"]
+        )
         self.stack = ExitStack()
         self.handles: dict[str, dict[str, TextIO]] = {}
         self.rows = {model: Counter() for model in model_pair_ids}
@@ -370,7 +388,7 @@ class ExpandedWriter:
                 "source_sha256": source_hash,
                 "target_sha256": target_hash,
                 "proper_terms": terms,
-                "selection_source": "frozen_model_specific_base_failure_mining_v2",
+                "selection_source": self.selection_source,
                 "metadata": dict(source_metadata),
             }
             self.handles[model_key][split].write(
@@ -395,10 +413,11 @@ class ExpandedWriter:
                         self.pair_documents[model_key][split][pair_id]
                     )
                 row["train_ready"] = (
-                    row["train_rows"] >= 50
-                    and row["train_documents"] >= 30
-                    and row["validation_documents"] >= 5
-                    and row["test_documents"] >= 5
+                    row["train_rows"] >= self.minimum_pair_train_rows
+                    and row["train_documents"] >= self.minimum_pair_train_documents
+                    and row["validation_documents"]
+                    >= self.minimum_pair_validation_documents
+                    and row["test_documents"] >= self.minimum_pair_test_documents
                 )
                 coverage.append(row)
             train_ready = sum(bool(row["train_ready"]) for row in coverage)
@@ -433,10 +452,21 @@ class ExpandedWriter:
                 "train_ready_pairs": train_ready,
                 "data_sufficiency": {
                     "status": (
-                        "PASS" if train_rows >= 25_000 and train_ready >= 32 else "FAIL"
+                        "PASS"
+                        if train_rows >= self.minimum_train_rows
+                        and train_ready >= self.minimum_train_ready_pairs
+                        else "FAIL"
                     ),
-                    "minimum_train_rows": 25_000,
-                    "minimum_train_ready_pairs": 32,
+                    "minimum_train_rows": self.minimum_train_rows,
+                    "minimum_train_ready_pairs": self.minimum_train_ready_pairs,
+                    "train_ready_pair": {
+                        "minimum_train_rows": self.minimum_pair_train_rows,
+                        "minimum_train_documents": self.minimum_pair_train_documents,
+                        "minimum_validation_documents": (
+                            self.minimum_pair_validation_documents
+                        ),
+                        "minimum_test_documents": self.minimum_pair_test_documents,
+                    },
                 },
                 "pair_coverage": coverage,
             }
@@ -499,6 +529,26 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
     minimum_characters = int(quality["minimum_characters"])
     maximum_characters = int(quality["maximum_characters"])
     split = plan["split"]
+    data_sufficiency_gate = plan.get(
+        "data_sufficiency_gate",
+        {
+            "minimum_train_rows": 25_000,
+            "minimum_train_ready_pairs": 32,
+            "train_ready_pair": {
+                "minimum_train_rows": 50,
+                "minimum_train_documents": 30,
+                "minimum_validation_documents": 5,
+                "minimum_test_documents": 5,
+            },
+        },
+    )
+    selection_source = str(
+        plan.get(
+            "selection_source", "frozen_model_specific_base_failure_mining_v2"
+        )
+    )
+    if not selection_source:
+        raise ValueError("selection_source must not be empty")
 
     with ExpandedWriter(
         output_root=output_root,
@@ -507,6 +557,8 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
         split_seed=str(split["seed"]),
         validation_ratio=float(split["validation_ratio"]),
         test_ratio=float(split["test_ratio"]),
+        selection_source=selection_source,
+        data_sufficiency_gate=data_sufficiency_gate,
     ) as writer:
         handles = {
             language: un_paths[language].open(encoding="utf-8")

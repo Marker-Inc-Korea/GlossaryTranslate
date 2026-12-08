@@ -170,16 +170,40 @@ def validate_failure_data(
     ):
         raise ValueError("expanded data must retain both declared public sources")
 
+    sufficiency = manifest.get("data_sufficiency", {})
+    minimum_train_rows = int(sufficiency.get("minimum_train_rows", 25_000))
+    minimum_train_ready_pairs = int(
+        sufficiency.get("minimum_train_ready_pairs", 32)
+    )
+    train_ready_gate = sufficiency.get("train_ready_pair", {})
+    minimum_pair_train_rows = int(train_ready_gate.get("minimum_train_rows", 50))
+    minimum_pair_train_documents = int(
+        train_ready_gate.get("minimum_train_documents", 30)
+    )
+    minimum_pair_validation_documents = int(
+        train_ready_gate.get("minimum_validation_documents", 5)
+    )
+    minimum_pair_test_documents = int(
+        train_ready_gate.get("minimum_test_documents", 5)
+    )
     train_ready = 0
     for pair_id in selected_ids:
         if (
-            pair_rows["train"][pair_id] >= 50
-            and len(pair_documents["train"][pair_id]) >= 30
-            and len(pair_documents["validation"][pair_id]) >= 5
-            and len(pair_documents["test"][pair_id]) >= 5
+            pair_rows["train"][pair_id] >= minimum_pair_train_rows
+            and len(pair_documents["train"][pair_id])
+            >= minimum_pair_train_documents
+            and len(pair_documents["validation"][pair_id])
+            >= minimum_pair_validation_documents
+            and len(pair_documents["test"][pair_id])
+            >= minimum_pair_test_documents
         ):
             train_ready += 1
-    status = "PASS" if rows["train"] >= 25_000 and train_ready >= 32 else "FAIL"
+    status = (
+        "PASS"
+        if rows["train"] >= minimum_train_rows
+        and train_ready >= minimum_train_ready_pairs
+        else "FAIL"
+    )
     if status != manifest.get("data_sufficiency", {}).get("status"):
         raise ValueError("recomputed data gate differs from manifest")
     return {

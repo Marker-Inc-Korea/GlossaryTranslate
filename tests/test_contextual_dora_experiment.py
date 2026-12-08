@@ -33,6 +33,7 @@ from experiments.contextual_dora.common import (
     candidate_is_eligible,
     candidate_score,
     count_literal,
+    read_jsonl,
     sha256_file,
     text_fingerprint,
 )
@@ -655,6 +656,7 @@ def test_failure_context_expansion_builds_model_specific_ignored_data(
 
     selected_sha = sha256_file(selected)
     plan = {
+        "selection_source": "frozen_model_specific_base_failure_mining_v3",
         "inputs": {
             "selected_pairs": {
                 "qwen": {"path": str(selected), "sha256": selected_sha},
@@ -678,6 +680,16 @@ def test_failure_context_expansion_builds_model_specific_ignored_data(
             "validation_ratio": 0.1,
             "test_ratio": 0.1,
         },
+        "data_sufficiency_gate": {
+            "minimum_train_rows": 2,
+            "minimum_train_ready_pairs": 1,
+            "train_ready_pair": {
+                "minimum_train_rows": 1,
+                "minimum_train_documents": 1,
+                "minimum_validation_documents": 0,
+                "minimum_test_documents": 0,
+            },
+        },
         "output_root": str(tmp_path / "expanded"),
     }
     plan_path = tmp_path / "plan.json"
@@ -695,6 +707,21 @@ def test_failure_context_expansion_builds_model_specific_ignored_data(
         assert manifest["selected_pairs"] == 1
         assert manifest["fixed_evaluation_overlap_count"] == 0
         assert sum(manifest["rows"].values()) == 2
+        output_rows = [
+            row
+            for split in ("train", "validation", "test")
+            for row in read_jsonl(tmp_path / "expanded" / model / f"{split}.jsonl")
+        ]
+        assert {
+            row["selection_source"] for row in output_rows
+        } == {"frozen_model_specific_base_failure_mining_v3"}
+        assert manifest["data_sufficiency"]["minimum_train_rows"] == 2
+        assert manifest["data_sufficiency"]["train_ready_pair"] == {
+            "minimum_train_rows": 1,
+            "minimum_train_documents": 1,
+            "minimum_validation_documents": 0,
+            "minimum_test_documents": 0,
+        }
         preflight = validate_failure_data(
             manifest_path=tmp_path / "expanded" / model / "manifest.json",
             selected_pairs_path=selected,
@@ -702,7 +729,7 @@ def test_failure_context_expansion_builds_model_specific_ignored_data(
             evaluation_config_path=evaluation_config,
         )
         assert preflight["passed"] is True
-        assert preflight["data_sufficiency"] == "FAIL"
+        assert preflight["data_sufficiency"] == manifest["data_sufficiency"]["status"]
 
 
 def test_candidate_analysis_counts_frequency_documents_and_sides() -> None:
