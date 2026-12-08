@@ -495,3 +495,31 @@ first-step gradients, old-row immutability, and stage-2 new-row immutability. Th
 attempt evidence and declared training paths are
 `experiments/contextual_dora/failure_mined_data_expansion_attempt_v4.json` and
 `experiments/contextual_dora/failure_mined_contextual_pilot_plan_v4.json`.
+
+## 24. Repair only audited bare ampersands in fixed-hash OPUS XML metadata
+
+**Date:** 2026-12-09
+
+**Decision:** Parse every referenced OPUS raw document strictly first. If strict XML
+parsing fails, escape only ampersands that are not already XML entities and parse the
+same bytes again. Any other nonempty parse failure remains fatal. For the fixed-hash
+UNPC v1.0 English and Spanish archives, require the completed expansion to report
+exactly two repaired English documents and two repaired Spanish documents; a count
+change is a hard integrity failure.
+
+**Evidence:** After job `16177` stopped on an unescaped ampersand in an upstream XML
+title, a complete strict parse audit covered all 159,336 English and 130,275 Spanish
+XML members. In each language, exactly two nonempty documents become valid by the
+narrow repair, and the invalid bytes are confined to metadata rather than sentence
+elements. Three additional zero-byte members per language are not referenced by the
+English-Spanish alignment. The same alignment audit independently reproduced 127,036
+document groups and 28,796,588 links. Exact member paths, hashes, sizes, and counts
+are recorded in
+`experiments/contextual_dora/failure_mined_opus_xml_audit_v4.json`.
+
+**Preservation and execution:** The partial output from job `16177` remains ignored
+and preserved under
+`results/contextual-dora-failure-mined-v4-expanded-failed-job16177`. The updated v4
+plan pins the audit hash and the expected repair counts before another CPU Slurm
+submission. This is not tolerant parsing, does not invent aligned text, and does not
+relax any term-selection, scale, split, or leakage gate.

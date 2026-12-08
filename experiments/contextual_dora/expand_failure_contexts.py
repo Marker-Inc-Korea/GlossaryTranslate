@@ -37,6 +37,9 @@ LANGUAGE_CODES = {
     "Russian": "ru",
     "Simplified Chinese": "zh",
 }
+_BARE_XML_AMPERSAND = re.compile(
+    rb"&(?!(?:#\d+|#x[0-9A-Fa-f]+|[A-Za-z_][A-Za-z0-9_.:-]*);)"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,13 +289,33 @@ def _read_opus_document(
     *,
     corpus: str,
     document: str,
-) -> dict[str, str]:
+) -> tuple[dict[str, str], bool]:
     member = _opus_raw_member(corpus, document)
     try:
         with archive.open(member) as handle:
-            root = ET.parse(handle).getroot()
+            payload = handle.read()
     except KeyError as error:
         raise ValueError(f"OPUS archive lacks declared document {member}") from error
+    bare_ampersand_repaired = False
+    try:
+        root = ET.fromstring(payload)
+    except ET.ParseError as first_error:
+        # UNPC v1.0 contains a document title with a literal ``&`` in both
+        # language archives. Repair only bare ampersands, leaving sentence
+        # text and every already-valid XML entity byte-for-byte equivalent.
+        repaired, repair_count = _BARE_XML_AMPERSAND.subn(b"&amp;", payload)
+        if repair_count == 0:
+            raise ValueError(
+                f"malformed OPUS XML document {member}: {first_error}"
+            ) from first_error
+        try:
+            root = ET.fromstring(repaired)
+            bare_ampersand_repaired = True
+        except ET.ParseError as repaired_error:
+            raise ValueError(
+                f"malformed OPUS XML document {member} after bare-ampersand "
+                f"repair: {repaired_error}"
+            ) from repaired_error
     sentences: dict[str, str] = {}
     for sentence in root.iter("s"):
         sentence_id = str(sentence.get("id") or "")
@@ -303,7 +326,7 @@ def _read_opus_document(
     # translation. An empty sentence map is valid only while every alignment
     # on that side also has an empty id list; _aligned_opus_text still raises
     # if any link references a missing sentence.
-    return sentences
+    return sentences, bare_ampersand_repaired
 
 
 def _aligned_opus_text(sentences: Mapping[str, str], raw_ids: str) -> str:
@@ -326,6 +349,7 @@ def iter_opus_document_alignments(
     corpus: str,
     expected_documents: int,
     expected_alignment_pairs: int,
+    stats: Counter[str] | None = None,
 ) -> Iterator[dict[str, str]]:
     """Yield document-grouped OPUS rows while validating the complete alignment."""
     document_count = 0
@@ -349,16 +373,26 @@ def iter_opus_document_alignments(
             if not links:
                 group.clear()
                 continue
-            source_sentences = _read_opus_document(
+            source_sentences, source_repaired = _read_opus_document(
                 source_archive,
                 corpus=corpus,
                 document=source_document,
             )
-            target_sentences = _read_opus_document(
+            target_sentences, target_repaired = _read_opus_document(
                 target_archive,
                 corpus=corpus,
                 document=target_document,
             )
+            if stats is not None and source_repaired:
+                stats[
+                    f"opus_{corpus.casefold()}_source_documents_"
+                    "bare_ampersand_repaired"
+                ] += 1
+            if stats is not None and target_repaired:
+                stats[
+                    f"opus_{corpus.casefold()}_target_documents_"
+                    "bare_ampersand_repaired"
+                ] += 1
             for link in links:
                 alignment_count += 1
                 raw_targets = str(link.get("xtargets") or "")
@@ -383,6 +417,21 @@ def iter_opus_document_alignments(
             "OPUS alignment has "
             f"{alignment_count} pairs; expected {expected_alignment_pairs}"
         )
+
+
+def _validate_opus_repair_counts(
+    stats: Mapping[str, int], quality_filters: Mapping[str, Any]
+) -> None:
+    parser_policy = quality_filters.get("opus_xml_parser_policy", {})
+    expected_repairs = parser_policy.get(
+        "expected_bare_ampersand_repaired_documents", {}
+    )
+    for stat_name, expected_count in expected_repairs.items():
+        actual_count = int(stats.get(str(stat_name), 0))
+        if actual_count != int(expected_count):
+            raise ValueError(
+                f"{stat_name}={actual_count}; expected {int(expected_count)}"
+            )
 
 
 class ExpandedWriter:
@@ -695,6 +744,14 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
                     str(spec[hash_key]),
                 )
 
+    quality = plan["quality_filters"]
+    parser_audit = quality.get("opus_xml_parser_policy", {}).get(
+        "full_archive_audit"
+    )
+    if parser_audit is not None:
+        parser_audit_path = resolve_path(parser_audit["path"], root=repository)
+        _verify_file(parser_audit_path, str(parser_audit["sha256"]))
+
     output_root = resolve_path(plan["output_root"], root=repository)
     _prepare_output_root(output_root)
     pairs, model_pair_ids = load_selected_pairs(selected_paths)
@@ -717,7 +774,6 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
         for line in mining_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     }
-    quality = plan["quality_filters"]
     minimum_characters = int(quality["minimum_characters"])
     maximum_characters = int(quality["maximum_characters"])
     split = plan["split"]
@@ -930,6 +986,7 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
                 corpus=corpus,
                 expected_documents=int(opus_spec["expected_documents"]),
                 expected_alignment_pairs=int(opus_spec["expected_alignment_pairs"]),
+                stats=writer.stats,
             ):
                 aligned_texts = {
                     alignment_source_code: record["source"],
@@ -1004,6 +1061,7 @@ def expand_from_plan(plan_path: Path, *, root: Path | None = None) -> dict[str, 
                         },
                     )
 
+        _validate_opus_repair_counts(writer.stats, quality)
         summaries = writer.manifests()
 
     for model_key, summary in summaries.items():

@@ -28,6 +28,31 @@
     "document_count_policy": "count every declared linkGrp, including zero-link groups",
     "empty_document_policy": "allow an empty sentence map only when no alignment id references that side",
     "missing_sentence_policy": "remain a hard error when an alignment references an absent sentence id",
-    "rerun_required": true
+    "rerun_required": true,
+    "full_opus_xml_audit": "experiments/contextual_dora/failure_mined_opus_xml_audit_v4.json",
+    "strict_parse_audit_result": "two bare-ampersand metadata documents per language; three zero-byte unreferenced members per language; no other nonempty failures",
+    "bare_ampersand_policy": "strict parse first; on failure escape only bare ampersands and parse again; all other failures remain hard errors",
+    "next_plan_sha256": "d1a16b2e0b829edf60d2a2bcbe71bc43a346f7eda81714272e61b7cc5cbd9002"
+  },
+  "follow_up_attempt": {
+    "slurm_job_id": "16177",
+    "state": "FAILED",
+    "elapsed": "02:46:05",
+    "exit_code": "1:0",
+    "gpu_requested": false,
+    "plan_sha256": "f84dcd38d7e52844c1cb046ccd8df18e6f5f2c38d456bee4a937af342808e2ea",
+    "phase": "OPUS UNPC v1.0 English-Spanish pairwise scan",
+    "failure": {
+      "archive_member": "UNPC/raw/en/2001/e/c_12/q/t_t/1.xml",
+      "archive_member_sha256": "561748229a6cdec11a581b5c13a3653f335c40b53901f7478c574df2b15272f6",
+      "archive_member_bytes": 19599,
+      "parse_error": "not well-formed (invalid token): line 6, column 69",
+      "category": "upstream XML metadata contains bare ampersands; extracted sentence elements remain otherwise parseable"
+    },
+    "preservation": {
+      "ignored_partial_output": "results/contextual-dora-failure-mined-v4-expanded-failed-job16177",
+      "overwritten": false,
+      "accepted_as_data_result": false
+    }
   }
 }

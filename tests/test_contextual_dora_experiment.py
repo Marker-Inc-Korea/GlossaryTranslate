@@ -3,6 +3,7 @@ import json
 import math
 import sys
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,7 @@ from experiments.contextual_dora.expand_failure_contexts import (
     _matched_surface,
     _opus_document_id,
     _opus_raw_member,
+    _validate_opus_repair_counts,
     _wikimedia_document_id,
     expand_from_plan,
     iter_json_array,
@@ -728,6 +730,72 @@ def test_iter_opus_document_alignments_joins_multi_sentence_links(
             "xtargets": "1 2;1 2",
         }
     ]
+
+
+def test_iter_opus_document_alignments_repairs_bare_ampersand_in_metadata(
+    tmp_path: Path,
+) -> None:
+    source_archive = tmp_path / "en.zip"
+    target_archive = tmp_path / "es.zip"
+    source_xml = (
+        "<TEI.2><teiHeader><title>CCPR/C/107/D/1835&1837/2008</title>"
+        '</teiHeader><text><body><s id="1">Central bank.</s></body></text></TEI.2>'
+    )
+    target_xml = (
+        "<TEI.2><teiHeader><title>CCPR/C/107/D/1835&1837/2008</title>"
+        '</teiHeader><text><body><s id="1">Banco central.</s></body></text></TEI.2>'
+    )
+    with zipfile.ZipFile(source_archive, "w") as archive:
+        archive.writestr("UNPC/raw/en/doc.xml", source_xml)
+    with zipfile.ZipFile(target_archive, "w") as archive:
+        archive.writestr("UNPC/raw/es/doc.xml", target_xml)
+    alignment = tmp_path / "en-es.xml.gz"
+    with gzip.open(alignment, "wt", encoding="utf-8") as handle:
+        handle.write(
+            '<cesAlign><linkGrp fromDoc="en/doc.xml.gz" '
+            'toDoc="es/doc.xml.gz"><link id="L1" '
+            'xtargets="1;1" /></linkGrp></cesAlign>'
+        )
+
+    stats: Counter[str] = Counter()
+    rows = list(
+        iter_opus_document_alignments(
+            alignment_path=alignment,
+            source_archive_path=source_archive,
+            target_archive_path=target_archive,
+            corpus="UNPC",
+            expected_documents=1,
+            expected_alignment_pairs=1,
+            stats=stats,
+        )
+    )
+
+    assert rows[0]["source"] == "Central bank."
+    assert rows[0]["target"] == "Banco central."
+    assert stats == {
+        "opus_unpc_source_documents_bare_ampersand_repaired": 1,
+        "opus_unpc_target_documents_bare_ampersand_repaired": 1,
+    }
+
+    _validate_opus_repair_counts(
+        stats,
+        {
+            "opus_xml_parser_policy": {
+                "expected_bare_ampersand_repaired_documents": stats
+            }
+        },
+    )
+    with pytest.raises(ValueError, match="expected 2"):
+        _validate_opus_repair_counts(
+            stats,
+            {
+                "opus_xml_parser_policy": {
+                    "expected_bare_ampersand_repaired_documents": {
+                        "opus_unpc_source_documents_bare_ampersand_repaired": 2
+                    }
+                }
+            },
+        )
 
 
 def test_iter_opus_document_alignments_accepts_empty_unlinked_group(

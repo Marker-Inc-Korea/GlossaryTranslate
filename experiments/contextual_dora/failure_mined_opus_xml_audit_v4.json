@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "scope": "strict XML audit of every raw document in the fixed-hash OPUS UNPC v1.0 English and Spanish archives used by the v4 context expansion",
+  "performed_at": "2026-12-09",
+  "archives": {
+    "en": {
+      "path": "/tmp/glossaryrag-public-data/opus-unpc-v1.0/en.zip",
+      "sha256": "33aaf4f35ee3e600bff2172e4e9bda1665b95b8aad9e84dd3a485ac61aca9b85",
+      "xml_members": 159336,
+      "strict_parse_failures": 5,
+      "bare_ampersand_only_repairs": 2,
+      "zero_byte_members": 3,
+      "other_failures_after_repair": 0
+    },
+    "es": {
+      "path": "/tmp/glossaryrag-public-data/opus-unpc-v1.0/es.zip",
+      "sha256": "f8d464dbaa7f01b48a7ff722d1a40837d199f3e852dd4f0e74daaa7ecfe12379",
+      "xml_members": 130275,
+      "strict_parse_failures": 5,
+      "bare_ampersand_only_repairs": 2,
+      "zero_byte_members": 3,
+      "other_failures_after_repair": 0
+    }
+  },
+  "repair_policy": {
+    "strict_parse_first": true,
+    "operation": "escape only a bare ampersand that is not already an XML entity, then parse again",
+    "all_other_nonempty_parse_failures": "hard error",
+    "sentence_text_effect": "none; all four repaired raw documents contain the malformed bytes in XML metadata and sentence extraction is unchanged"
+  },
+  "repaired_members": [
+    {
+      "language": "en",
+      "member": "UNPC/raw/en/2001/e/c_12/q/t_t/1.xml",
+      "bytes": 19599,
+      "sha256": "561748229a6cdec11a581b5c13a3653f335c40b53901f7478c574df2b15272f6",
+      "bare_ampersands_repaired": 2
+    },
+    {
+      "language": "es",
+      "member": "UNPC/raw/es/2001/e/c_12/q/t_t/1.xml",
+      "bytes": 20161,
+      "sha256": "b6b03af429d476932a38dc467c68db6751407f0722c760bfabe9390494e06f82",
+      "bare_ampersands_repaired": 2
+    },
+    {
+      "language": "en",
+      "member": "UNPC/raw/en/2013/ccpr/c/107/d/1835_1837/2008.xml",
+      "bytes": 50467,
+      "sha256": "7f1242ed593670dfb4e4b920a624799da5e07d4a0fe6b5900d79bfcfcd5995af",
+      "bare_ampersands_repaired": 2
+    },
+    {
+      "language": "es",
+      "member": "UNPC/raw/es/2013/ccpr/c/107/d/1835_1837/2008.xml",
+      "bytes": 53304,
+      "sha256": "a617898aca4b8613636210bfad7d21d18221e857ca7c9d73063992b7b7ae3626",
+      "bare_ampersands_repaired": 2
+    }
+  ],
+  "zero_byte_members": {
+    "relative_documents": [
+      "1995/a/res/49/34.xml",
+      "1995/a/res/49/35.xml",
+      "1995/a/res/49/36.xml"
+    ],
+    "present_in_both_archives": true,
+    "member_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "referenced_by_en_es_alignment": false
+  },
+  "alignment_audit": {
+    "path": "/tmp/glossaryrag-public-data/opus-unpc-v1.0/en-es.xml.gz",
+    "sha256": "81e8358a23c2a4f3b02523e79ce6b919bfdd334e9b6f8b49df875cfb0950494d",
+    "document_groups": 127036,
+    "alignment_links": 28796588,
+    "repaired_document_groups": {
+      "2001/e/c_12/q/t_t/1.xml": 92,
+      "2013/ccpr/c/107/d/1835_1837/2008.xml": 189
+    }
+  },
+  "result": "PASS_WITH_DECLARED_BARE_AMPERSAND_REPAIR"
+}

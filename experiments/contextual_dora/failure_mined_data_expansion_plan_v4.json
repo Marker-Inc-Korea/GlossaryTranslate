@@ -208,7 +208,21 @@
     "dgt_document_grouping": "OPUS source document; all alignment links from one source document share one split",
     "dgt_reuse_attribution_in_metadata": true,
     "failure_mining_source_fingerprints_excluded_across_all_sources": true,
-    "opus_unpc_document_identity_shared_with_six_way": true
+    "opus_unpc_document_identity_shared_with_six_way": true,
+    "opus_xml_parser_policy": {
+      "strict_parse_first": true,
+      "repair": "on strict parse failure, escape only bare ampersands and parse again",
+      "scope": "fixed-hash OPUS archives; repair affects malformed XML metadata and does not alter extracted sentence text",
+      "all_other_parse_errors": "hard error",
+      "full_archive_audit": {
+        "path": "experiments/contextual_dora/failure_mined_opus_xml_audit_v4.json",
+        "sha256": "f6f116f1712a9ab0349fc8a30de230e434410d6988c04f929021f8c9bc723a5a"
+      },
+      "expected_bare_ampersand_repaired_documents": {
+        "opus_unpc_source_documents_bare_ampersand_repaired": 2,
+        "opus_unpc_target_documents_bare_ampersand_repaired": 2
+      }
+    }
   },
   "split": {
     "method": "document SHA-256",
@@ -241,7 +255,9 @@
     "DGT alignment document or pair count differs from 42,599 documents and 5,856,483 links",
     "OPUS UNPC input, embedded LICENSE, or embedded README SHA-256 mismatch",
     "OPUS UNPC English-Spanish alignment count differs from 127,036 documents and 28,796,588 links",
-    "an OPUS UNPC mining document or exact mining source fingerprint appears in output"
+    "an OPUS UNPC mining document or exact mining source fingerprint appears in output",
+    "an OPUS raw XML parse failure cannot be repaired solely by escaping bare ampersands",
+    "the fixed-hash UNPC pairwise scan repairs other than exactly two English and two Spanish source documents"
   ],
   "gpu_work": false,
   "raw_text_redistributed": false
