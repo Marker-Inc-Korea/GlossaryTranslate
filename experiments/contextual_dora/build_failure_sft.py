@@ -58,6 +58,23 @@ def _parser() -> argparse.ArgumentParser:
         default=1,
         help="minimum contextual rows per tier token inside the pilot prefix",
     )
+    parser.add_argument(
+        "--pilot-min-contexts-per-pair",
+        type=int,
+        default=0,
+        help=(
+            "minimum contextual rows per selected semantic pair inside the "
+            "pilot prefix; zero disables this additional balancing"
+        ),
+    )
+    parser.add_argument(
+        "--include-all-focused-contexts",
+        action="store_true",
+        help=(
+            "retain every selected-term focused row in stage 1 even when that "
+            "row has no shared newly added token; DoRA still learns from it"
+        ),
+    )
     parser.add_argument("--seed", type=int, default=17)
     return parser
 
@@ -130,6 +147,13 @@ def _annotation_tokens(
 def _sft_payload(
     row: Mapping[str, Any], matched: list[str], *, stage: str
 ) -> dict[str, Any]:
+    term_pair_ids = sorted(
+        {
+            str(term.get("pair_id") or "")
+            for term in row.get("proper_terms") or ()
+            if isinstance(term, Mapping) and term.get("pair_id")
+        }
+    )
     return {
         "id": row["id"],
         "task": "translation",
@@ -150,6 +174,7 @@ def _sft_payload(
             {"role": "assistant", "content": row["target"]},
         ],
         "matched_new_tokens": matched,
+        "matched_term_pair_ids": term_pair_ids,
         "is_replay": stage == "general_replay",
     }
 
@@ -237,6 +262,63 @@ def _balanced_coverage_first(
         )
     fill_count = prefix_rows - len(selected)
     return selected + remaining[:fill_count] + remaining[fill_count:]
+
+
+def _promote_pair_coverage(
+    rows: list[dict[str, Any]],
+    tokens: list[str],
+    pair_ids: set[str],
+    *,
+    token_minimum: int,
+    pair_minimum: int,
+    prefix_rows: int,
+) -> list[dict[str, Any]]:
+    if pair_minimum < 1 or not pair_ids:
+        return rows
+
+    token_counts = Counter({token: 0 for token in tokens})
+    pinned = 0
+    for index, row in enumerate(rows, 1):
+        token_counts.update(row["matched_new_tokens"])
+        if all(token_counts[token] >= token_minimum for token in tokens):
+            pinned = index
+            break
+    else:
+        raise ValueError("token-balanced prefix cannot be identified")
+
+    selected_indices = set(range(pinned))
+    selected = list(rows[:pinned])
+    pair_counts = Counter(
+        pair_id
+        for row in selected
+        for pair_id in row["matched_term_pair_ids"]
+        if pair_id in pair_ids
+    )
+    for required_count in range(1, pair_minimum + 1):
+        for index, row in enumerate(rows):
+            if index in selected_indices:
+                continue
+            matched = pair_ids.intersection(row["matched_term_pair_ids"])
+            if not any(pair_counts[pair_id] < required_count for pair_id in matched):
+                continue
+            selected_indices.add(index)
+            selected.append(row)
+            pair_counts.update(matched)
+        missing = sorted(
+            pair_id for pair_id in pair_ids if pair_counts[pair_id] < required_count
+        )
+        if missing:
+            raise ValueError(
+                f"{len(missing)} selected semantic pairs lack {required_count} "
+                "pilot contexts"
+            )
+    if len(selected) > prefix_rows:
+        raise ValueError(
+            f"joint token/pair pilot core needs {len(selected)} rows; "
+            f"prefix has {prefix_rows}"
+        )
+    remaining = [row for index, row in enumerate(rows) if index not in selected_indices]
+    return selected + remaining
 
 
 def _direction(row: Mapping[str, Any]) -> str:
@@ -339,6 +421,8 @@ def build_failure_sft(
     seed: int,
     pilot_prefix_rows: int | None = None,
     pilot_min_contexts_per_token: int = 1,
+    pilot_min_contexts_per_pair: int = 0,
+    include_all_focused_contexts: bool = False,
 ) -> list[dict[str, Any]]:
     if stage1_rows < len(tokens) or stage2_rows < 1 or validation_count < len(tokens):
         raise ValueError("declared stage sizes cannot cover the complete token tier")
@@ -348,7 +432,7 @@ def build_failure_sft(
     used_bilingual = set()
     for row in focused_train:
         matched = _annotation_tokens(row, lookup)
-        if not matched:
+        if not matched and not include_all_focused_contexts:
             continue
         key = (row["source_sha256"], row["target_sha256"])
         if key in used_bilingual:
@@ -365,6 +449,23 @@ def build_failure_sft(
         minimum_per_token=pilot_min_contexts_per_token,
         prefix_rows=pilot_prefix_rows,
     )
+    selected_pair_ids = {
+        str(term.get("pair_id") or "")
+        for row in focused_train
+        for term in row.get("proper_terms") or ()
+        if isinstance(term, Mapping) and term.get("pair_id")
+    }
+    if pilot_min_contexts_per_pair:
+        if pilot_prefix_rows is None:
+            raise ValueError("semantic-pair balancing requires a pilot prefix")
+        contextual = _promote_pair_coverage(
+            contextual,
+            tokens,
+            selected_pair_ids,
+            token_minimum=pilot_min_contexts_per_token,
+            pair_minimum=pilot_min_contexts_per_pair,
+            prefix_rows=pilot_prefix_rows,
+        )
 
     patterns = _patterns(tokens)
     replay = []
@@ -501,6 +602,8 @@ def main() -> int:
         seed=args.seed,
         pilot_prefix_rows=args.pilot_prefix_rows,
         pilot_min_contexts_per_token=args.pilot_min_contexts_per_token,
+        pilot_min_contexts_per_pair=args.pilot_min_contexts_per_pair,
+        include_all_focused_contexts=args.include_all_focused_contexts,
     )
     write_jsonl(args.output, rows)
 
@@ -538,6 +641,12 @@ def main() -> int:
             continue
         for token in row["matched_new_tokens"]:
             train_token_documents[token].add(str(row["document_id"]))
+    train_pair_contexts = Counter(
+        pair_id
+        for row in rows
+        if row["split"] == "train" and row["stage"] == "contextual"
+        for pair_id in row["matched_term_pair_ids"]
+    )
     missing = set(tokens) - set(train_token_contexts)
     if missing:
         raise SystemExit(f"{len(missing)} tier tokens have no selected train context")
@@ -561,6 +670,9 @@ def main() -> int:
         pilot_counts = Counter(
             token for row in pilot_rows for token in row["matched_new_tokens"]
         )
+        pilot_pair_counts = Counter(
+            pair_id for row in pilot_rows for pair_id in row["matched_term_pair_ids"]
+        )
         observed_minimum = min((pilot_counts[token] for token in tokens), default=0)
         if observed_minimum < args.pilot_min_contexts_per_token:
             raise SystemExit("balanced pilot prefix does not satisfy its context floor")
@@ -570,6 +682,14 @@ def main() -> int:
             "observed_min_contexts_per_token": observed_minimum,
             "observed_max_contexts_per_token": max(
                 (pilot_counts[token] for token in tokens), default=0
+            ),
+            "required_min_contexts_per_semantic_pair": args.pilot_min_contexts_per_pair,
+            "semantic_pairs": len(pilot_pair_counts),
+            "observed_min_contexts_per_semantic_pair": min(
+                pilot_pair_counts.values(), default=0
+            ),
+            "observed_max_contexts_per_semantic_pair": max(
+                pilot_pair_counts.values(), default=0
             ),
         }
 
@@ -586,11 +706,16 @@ def main() -> int:
             len(train_token_contexts) // 2
         ],
         "max_train_contexts_per_token": max(train_token_contexts.values()),
+        "semantic_pairs_in_stage1": len(train_pair_contexts),
+        "min_train_contexts_per_semantic_pair": min(
+            train_pair_contexts.values(), default=0
+        ),
         "min_train_documents_per_token": min(
             len(value) for value in train_token_documents.values()
         ),
         "pilot_prefix": pilot_prefix,
         "assistant_only_loss": True,
+        "all_focused_contexts_eligible_for_stage1": args.include_all_focused_contexts,
         "evaluation_overlap_count": 0,
         "document_overlap_count": 0,
         "tier": {"path": str(args.tier), "sha256": tier_sha256},

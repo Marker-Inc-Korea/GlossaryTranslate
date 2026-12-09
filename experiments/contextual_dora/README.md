@@ -312,6 +312,38 @@ conditions, and the two-model Slurm protocol are in
 `failure_mined_contextual_pilot_plan_v4.json` and
 `../slurm/run_contextual_dora_failure_mined_v4.sbatch`.
 
+### Shared 340-pair Qwen/Gemma comparison
+
+No GPU job was submitted from the model-specific v4 inputs. The separately named v5
+comparison lowers the omission floor only far enough to create an adequately sized
+shared pool: 349 pairs are missed by both base models in at least four of ten probe
+documents, and a joint omission-only rank freezes 340. The aggregate selection file
+records the exact source and output hashes without committing raw term strings:
+
+```text
+experiments/contextual_dora/failure_mined_joint_selection_result_v5.json
+```
+
+Run the two CPU Slurm gates from the clean commit containing the v5 plans:
+
+```bash
+sbatch --export=ALL,PROJECT_DIR="$PWD" \
+  experiments/slurm/run_failure_context_expansion_v5.sbatch
+
+# Submit only after the expansion job reports PASS.
+sbatch --export=ALL,PROJECT_DIR="$PWD" \
+  experiments/slurm/run_failure_input_preparation_v5.sbatch
+```
+
+The expansion passes the same selected-pair file to both model outputs and requires
+byte-identical train, validation, test, and pair-coverage files. Input preparation
+intersects tokenizer-eligible surfaces and writes model-specific old-subtoken IDs in
+one identically ordered 256-surface tier. It then requires byte-identical SFT rows,
+all 340 semantic pairs in stage 1, at least five pilot contexts per semantic pair,
+and at least twenty per added-token surface. Do not submit
+`run_contextual_dora_failure_mined_v5.sbatch` until both CPU gates pass and their
+result hashes are committed.
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any

@@ -19,6 +19,10 @@ from experiments.contextual_dora.build_failure_sft import build_failure_sft
 from experiments.contextual_dora.build_full_failure_mining_input import (
     build_failure_mining_input,
 )
+from experiments.contextual_dora.build_joint_candidate_tiers import build_joint_tiers
+from experiments.contextual_dora.build_joint_expansion_plan import (
+    build_joint_expansion_plan,
+)
 from experiments.contextual_dora.build_scaled_sft import build_scaled_sft
 from experiments.contextual_dora.build_sft import build_sft_rows
 from experiments.contextual_dora.candidate_analysis import (
@@ -85,6 +89,10 @@ from experiments.contextual_dora.prepare_un_contexts import (
     _document_key,
     parse_un_thesaurus,
 )
+from experiments.contextual_dora.select_joint_failures import (
+    MODEL_KEYS,
+    select_joint_failures,
+)
 from experiments.contextual_dora.train import (
     masked_sft_example,
     text_only_forward_inputs,
@@ -112,7 +120,13 @@ def _failure_sft_context(
         "target": target,
         "source_sha256": text_fingerprint(source),
         "target_sha256": text_fingerprint(target),
-        "proper_terms": [{"source": term_source, "target": term_target}],
+        "proper_terms": [
+            {
+                "pair_id": f"{term_source}->{term_target}",
+                "source": term_source,
+                "target": term_target,
+            }
+        ],
     }
 
 
@@ -204,6 +218,249 @@ def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
         "doc-a",
         "doc-b",
     }
+
+
+def test_build_failure_sft_can_keep_all_shared_selected_term_contexts() -> None:
+    focused_train = [
+        _failure_sft_context(
+            "train-added",
+            "train",
+            "doc-a",
+            "Alpha appears here.",
+            "Alfa aparece aquí.",
+            "Alpha",
+            "Alfa",
+        ),
+        _failure_sft_context(
+            "train-dora-only",
+            "train",
+            "doc-b",
+            "Beta appears here.",
+            "Beta aparece aquí.",
+            "Beta",
+            "Beta",
+        ),
+    ]
+    validation = [
+        _failure_sft_context(
+            "validation-added",
+            "validation",
+            "doc-v",
+            "Alpha validation.",
+            "Alfa validación.",
+            "Alpha",
+            "Alfa",
+        )
+    ]
+    replay = [
+        {
+            "id": "replay",
+            "split": "train",
+            "document_id": "doc-a",
+            "source_lang": "English",
+            "target_lang": "Spanish",
+            "source": "A general sentence.",
+            "target": "Una oración general.",
+        }
+    ]
+
+    rows = build_failure_sft(
+        focused_train,
+        replay,
+        validation,
+        ["Alpha"],
+        stage1_rows=2,
+        stage2_rows=1,
+        validation_count=1,
+        fixed_evaluation_hashes=set(),
+        seed=17,
+        pilot_prefix_rows=2,
+        pilot_min_contexts_per_token=1,
+        pilot_min_contexts_per_pair=1,
+        include_all_focused_contexts=True,
+    )
+
+    stage1 = [row for row in rows if row["stage"] == "contextual"]
+    assert {row["id"] for row in stage1} == {"train-added", "train-dora-only"}
+    assert next(row for row in stage1 if row["id"] == "train-dora-only")[
+        "matched_new_tokens"
+    ] == []
+    assert {
+        pair_id for row in stage1 for pair_id in row["matched_term_pair_ids"]
+    } == {"Alpha->Alfa", "Beta->Beta"}
+
+
+def _joint_failure_row(pair_number: int, failures: int) -> dict:
+    return {
+        "pair_id": f"pair-{pair_number:03d}",
+        "source": f"source {pair_number}",
+        "target": f"target {pair_number}",
+        "source_lang": "English",
+        "target_lang": "Spanish",
+        "scored_documents": 10,
+        "failed_documents": failures,
+    }
+
+
+def test_joint_failure_selection_requires_both_models_and_ranks_deterministically() -> None:
+    qwen = {
+        row["pair_id"]: row
+        for row in (
+            _joint_failure_row(1, 10),
+            _joint_failure_row(2, 8),
+            _joint_failure_row(3, 4),
+            _joint_failure_row(4, 7),
+        )
+    }
+    gemma = {
+        row["pair_id"]: row
+        for row in (
+            _joint_failure_row(1, 9),
+            _joint_failure_row(2, 4),
+            _joint_failure_row(3, 4),
+            _joint_failure_row(4, 3),
+        )
+    }
+
+    selected, stats = select_joint_failures(
+        {MODEL_KEYS[0]: qwen, MODEL_KEYS[1]: gemma},
+        minimum_failed_documents=4,
+        selected_pairs=2,
+    )
+
+    assert [row["pair_id"] for row in selected] == ["pair-001", "pair-002"]
+    assert selected[1]["model_failed_documents"] == {
+        MODEL_KEYS[0]: 8,
+        MODEL_KEYS[1]: 4,
+    }
+    assert stats["jointly_eligible_pairs"] == 3
+    assert stats["selected_pairs"] == 2
+
+
+def test_joint_expansion_plan_uses_one_exact_selection_for_both_models(
+    tmp_path: Path,
+) -> None:
+    selected = tmp_path / "selected.jsonl"
+    rows = []
+    for rank in range(1, 341):
+        row = _joint_failure_row(rank, 4)
+        row.update(
+            {
+                "scored_documents_per_model": 10,
+                "model_failed_documents": {key: 4 for key in MODEL_KEYS},
+                "joint_minimum_failed_documents": 4,
+                "joint_total_failed_documents": 8,
+                "joint_maximum_failed_documents": 4,
+                "joint_rank": rank,
+                "selected": True,
+            }
+        )
+        rows.append(row)
+    selected.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+    selection_manifest = tmp_path / "selection-manifest.json"
+    selection_manifest.write_text(
+        json.dumps(
+            {
+                "difficulty_uses_frequency_or_token_saving": False,
+                "models": list(MODEL_KEYS),
+                "documents_per_pair_per_model": 10,
+                "minimum_failed_documents_per_model": 4,
+                "ranking": ["joint omission rank"],
+                "counts": {"selected_pairs": 340},
+                "output": {"sha256": sha256_file(selected)},
+            }
+        ),
+        encoding="utf-8",
+    )
+    source_template = tmp_path / "v4-plan.json"
+    source_template.write_text(
+        json.dumps(
+            {
+                "inputs": {"selected_pairs": {}, "public_source": {"fixed": True}},
+                "quality_filters": {"minimum_characters": 20},
+                "split": {"seed": "fixed"},
+                "data_sufficiency_gate": {"minimum_train_rows": 430880},
+                "stop_conditions": ["any selected-pair mismatch", "any leak"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    plan = build_joint_expansion_plan(
+        source_template_path=source_template,
+        selection_path=selected,
+        selection_manifest_path=selection_manifest,
+        output_root="results/joint/data",
+    )
+
+    specs = plan["inputs"]["selected_pairs"]
+    assert specs[MODEL_KEYS[0]] == specs[MODEL_KEYS[1]]
+    assert specs[MODEL_KEYS[0]]["pairs"] == 340
+    assert plan["selection"]["shared_across_models"] is True
+    assert plan["output_identity_gate"]["exact_same_train_validation_test_rows"]
+
+
+def _candidate_row(token: str, *, score: float, old_ids: list[int]) -> dict:
+    return {
+        "token": token,
+        "count": 100,
+        "doc_count": 80,
+        "sides": ["src", "trans"],
+        "source_count": 50,
+        "target_count": 50,
+        "char_len": len(token),
+        "old_subtoken_count": len(old_ids),
+        "old_subtoken_ids": old_ids,
+        "token_saving": len(old_ids) - 1,
+        "score": score,
+        "support_document_frequencies": {"validation.jsonl": 10},
+    }
+
+
+def _candidate_summary() -> dict:
+    return {
+        "eligible_for_training": True,
+        "counting_method": "proper_terms annotations",
+        "support_filter": {"minimum_documents_per_input": 5},
+        "filters": {
+            "min_frequency": 10,
+            "min_doc_frequency": 10,
+            "char_length": [2, 32],
+            "old_subtoken_count": [2, 16],
+            "tier_min_doc_frequency": {
+                "64": 50,
+                "128": 30,
+                "256": 20,
+                "512": 10,
+            },
+        },
+    }
+
+
+def test_joint_candidate_tiers_keep_identical_surface_order() -> None:
+    shared = [
+        _candidate_row(f"term-{index:03d}", score=1000 - index, old_ids=[1, 2])
+        for index in range(70)
+    ]
+    qwen = shared + [_candidate_row("qwen-only", score=2000, old_ids=[3, 4])]
+    gemma = [
+        {**row, "old_subtoken_ids": [5, 6, 7], "old_subtoken_count": 3}
+        for row in shared
+    ] + [_candidate_row("gemma-only", score=2000, old_ids=[8, 9])]
+
+    tiers, by_model = build_joint_tiers(
+        {MODEL_KEYS[0]: qwen, MODEL_KEYS[1]: gemma},
+        {MODEL_KEYS[0]: _candidate_summary(), MODEL_KEYS[1]: _candidate_summary()},
+    )
+
+    assert len(tiers[64]) == 64
+    assert "qwen-only" not in tiers[64]
+    assert "gemma-only" not in tiers[64]
+    assert [by_model[MODEL_KEYS[0]][token]["token"] for token in tiers[64]] == [
+        by_model[MODEL_KEYS[1]][token]["token"] for token in tiers[64]
+    ]
 
 
 def test_failure_sft_balances_a_capped_pilot_prefix() -> None:

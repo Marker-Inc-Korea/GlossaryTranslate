@@ -25,6 +25,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--expected-validation-rows", type=int, default=4_500)
     parser.add_argument("--expected-pilot-stage1-rows", type=int)
     parser.add_argument("--expected-min-stage1-contexts-per-token", type=int)
+    parser.add_argument("--expected-semantic-pairs", type=int)
+    parser.add_argument("--expected-min-pilot-contexts-per-pair", type=int)
     return parser
 
 
@@ -44,6 +46,8 @@ def check_failure_inputs(
     expected_validation_rows: int = 4_500,
     expected_pilot_stage1_rows: int | None = None,
     expected_min_stage1_contexts_per_token: int | None = None,
+    expected_semantic_pairs: int | None = None,
+    expected_min_pilot_contexts_per_pair: int | None = None,
 ) -> dict[str, Any]:
     if expected_tier_size not in {64, 128, 256, 512}:
         raise ValueError(f"unsupported expected tier size: {expected_tier_size}")
@@ -143,6 +147,33 @@ def check_failure_inputs(
         }
         checks.update(pilot_checks)
         failed = sorted(name for name, passed in checks.items() if not passed)
+    if (expected_semantic_pairs is None) != (
+        expected_min_pilot_contexts_per_pair is None
+    ):
+        raise ValueError("semantic-pair count and context floor must be paired")
+    if expected_semantic_pairs is not None:
+        if min(
+            expected_semantic_pairs,
+            expected_min_pilot_contexts_per_pair or 0,
+        ) < 1:
+            raise ValueError("semantic-pair expectations must be positive")
+        sft_pilot = sft.get("pilot_prefix") or {}
+        pair_checks = {
+            "sft_stage1_semantic_pairs": sft.get("semantic_pairs_in_stage1")
+            == expected_semantic_pairs,
+            "sft_pilot_semantic_pairs": sft_pilot.get("semantic_pairs")
+            == expected_semantic_pairs,
+            "sft_pilot_required_pair_contexts": sft_pilot.get(
+                "required_min_contexts_per_semantic_pair"
+            )
+            == expected_min_pilot_contexts_per_pair,
+            "sft_pilot_observed_pair_contexts": int(
+                sft_pilot.get("observed_min_contexts_per_semantic_pair") or 0
+            )
+            >= int(expected_min_pilot_contexts_per_pair or 0),
+        }
+        checks.update(pair_checks)
+        failed = sorted(name for name, passed in checks.items() if not passed)
     if failed:
         raise ValueError(f"failure-mined input checks failed: {failed}")
     return {"passed": True, "checks": checks}
@@ -166,6 +197,10 @@ def main() -> int:
         expected_pilot_stage1_rows=args.expected_pilot_stage1_rows,
         expected_min_stage1_contexts_per_token=(
             args.expected_min_stage1_contexts_per_token
+        ),
+        expected_semantic_pairs=args.expected_semantic_pairs,
+        expected_min_pilot_contexts_per_pair=(
+            args.expected_min_pilot_contexts_per_pair
         ),
     )
     return 0

@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "scope": "shared 340-pair contextual embedding plus q/k/v/o DoRA validation with identical Qwen/Gemma data",
+  "predecessor": {
+    "model_specific_v4_plan": "experiments/contextual_dora/failure_mined_contextual_pilot_plan_v4.json",
+    "joint_selection_result": "experiments/contextual_dora/failure_mined_joint_selection_result_v5.json",
+    "joint_selection_result_sha256": "c43b0ca12f71644f71c66876332e2581cd95970a917453ba362b5a0f5be3cacb",
+    "v5_expansion_plan": "experiments/contextual_dora/failure_mined_data_expansion_plan_v5.json",
+    "v5_expansion_plan_sha256": "9127e3330436ee5375ea244d62f5e0f5c57c7d2bde806f05b5feef3b45c7468e",
+    "preservation": "Every earlier embedding-only, scaled, failure-mined, and v4 input remains unchanged under its original output path."
+  },
+  "semantic_selection": {
+    "criterion": "expected target appears in the reference but is absent from each deterministic base no-term model output in at least 4 of 10 independent documents",
+    "difficulty_uses_frequency_or_token_saving": false,
+    "shared_pairs": 340,
+    "jointly_eligible_pairs": 349,
+    "ranking": [
+      "joint minimum failed documents descending",
+      "joint total failed documents descending",
+      "joint maximum failed documents descending",
+      "pair_id ascending"
+    ],
+    "probe_documents_per_pair_per_model": 10,
+    "same_pairs_for_both_models": true
+  },
+  "data": {
+    "root": "results/contextual-dora-failure-mined-v5-joint/data/{model_key}",
+    "manifest": "results/contextual-dora-failure-mined-v5-joint/data/{model_key}/manifest.json",
+    "preflight": "results/contextual-dora-failure-mined-v5-joint/data/{model_key}/preflight.json",
+    "sources": [
+      "United Nations Parallel Corpus v1.0 full six-way alignments",
+      "Wikimedia Content Translation 2026-12-04",
+      "DGT Translation Memory v2021 English-Spanish",
+      "UN Parallel Corpus v1.0 OPUS English-Spanish pairwise packaging"
+    ],
+    "minimum_train_rows": 430880,
+    "minimum_train_ready_pairs": 64,
+    "split": "identical document SHA-256 80/10/10 with the frozen v3 split seed",
+    "required_zero_overlap": [
+      "train/validation/test documents",
+      "failure-mining documents",
+      "failure-mining source fingerprints",
+      "fixed evaluation source fingerprints",
+      "exact bilingual rows"
+    ],
+    "exact_same_train_validation_test_rows_for_both_models": true
+  },
+  "candidate_analysis": {
+    "model_specific": false,
+    "tiers": [
+      64,
+      128,
+      256,
+      512
+    ],
+    "training_tier": 256,
+    "largest_tier_policy": "Use the largest declared nested tier complete for both models after independent train-frequency and validation/test support gates; never backfill with a term outside the frozen base-omission selections.",
+    "score": "log1p(count) * (1 + token_saving) * sqrt(min(char_len, 12)) * side_bonus",
+    "difficulty_role_of_score": "none; frequency, document frequency, fragmentation, and token saving rank surfaces only after semantic pairs pass the 6-of-10 base-omission rule",
+    "min_frequency": 10,
+    "min_document_frequency": 10,
+    "tier_min_document_frequency": {
+      "64": 50,
+      "128": 30,
+      "256": 20,
+      "512": 10
+    },
+    "character_length": [
+      2,
+      32
+    ],
+    "old_subtoken_count": [
+      2,
+      16
+    ],
+    "counting": "training-split proper_terms annotations only",
+    "root": "results/contextual-dora-failure-mined-v5-joint/candidates/{model_key}",
+    "split_support_filter": {
+      "role": "eligibility only; validation never changes train frequency, rank, or score; held-out test remains closed",
+      "minimum_validation_documents": 5,
+      "result_of_train_only_tier_audit": "must be recomputed on the shared v5 data; GPU work stops unless a complete common tier-256 exists"
+    },
+    "shared_surface_policy": "intersect model-eligible train-derived surfaces, require five validation documents in both tokenizers, and rank by the conservative minimum model score before total score",
+    "raw_model_analysis_root": "results/contextual-dora-failure-mined-v5-joint/candidate-analysis/{model_key}",
+    "same_ordered_token_surfaces_for_both_models": true
+  },
+  "sft": {
+    "stage1_contextual_rows": 302774,
+    "stage2_general_replay_rows": 128106,
+    "validation_rows": 4500,
+    "assistant_only_loss": true,
+    "balanced_pilot_prefix": {
+      "stage1_rows": 8000,
+      "minimum_context_rows_per_token": 20,
+      "reason": "The same capped pilot must expose all 340 semantic pairs and all 256 shared new-token surfaces repeatedly.",
+      "minimum_context_rows_per_semantic_pair": 5,
+      "semantic_pairs": 340
+    },
+    "root": "results/contextual-dora-failure-mined-v5-joint/sft/{model_key}",
+    "data": "results/contextual-dora-failure-mined-v5-joint/sft/{model_key}/tier-256.jsonl",
+    "manifest": "results/contextual-dora-failure-mined-v5-joint/sft/{model_key}/tier-256.manifest.json",
+    "cpu_tokenization_preflight": "results/contextual-dora-failure-mined-v5-joint/sft/{model_key}/tier-256.tokenization.json",
+    "preparation_script": "experiments/slurm/run_failure_input_preparation_v5.sbatch",
+    "include_all_shared_selected_term_contexts": true,
+    "exact_same_sft_rows_for_both_models": true
+  },
+  "training": {
+    "models": [
+      "qwen3-30b-a3b",
+      "gemma4-31b"
+    ],
+    "parallel_jobs": 2,
+    "gpu_per_model": 1,
+    "gpu_policy": "Slurm only; submit onto the two approved RTX PRO 6000 devices, require the exact scheduler-visible UUID at runtime, and never use the prohibited physical GPU 0.",
+    "epochs_per_stage": 1,
+    "stage1_example_cap": 8000,
+    "stage2_example_cap": 2000,
+    "validation_loss_example_cap": 512,
+    "expected_training_duration": "approximately five hours per model based on the preserved Qwen 60,000-example run; evaluation and model load add runtime",
+    "max_length": 2048,
+    "dora_targets": [
+      "self_attn.q_proj",
+      "self_attn.k_proj",
+      "self_attn.v_proj",
+      "self_attn.o_proj"
+    ],
+    "dora_rank": 16,
+    "dora_alpha": 32,
+    "dora_dropout": 0.05,
+    "dora_learning_rate": 6e-05,
+    "embedding_learning_rate": 3e-05,
+    "gradient_accumulation": 16,
+    "warmup_ratio": 0.03,
+    "min_lr_ratio": 0.15,
+    "seed": 17,
+    "slurm_script": "experiments/slurm/run_contextual_dora_failure_mined_v5.sbatch",
+    "slurm_time_limit": "1-00:00:00",
+    "minimum_gpu_memory_gib": 90,
+    "minimum_free_gpu_memory_gib": 88,
+    "same_semantic_pairs": 340,
+    "same_ordered_token_surfaces": 256,
+    "same_sft_rows": true
+  },
+  "evaluation": {
+    "variants": [
+      "base",
+      "expanded_init",
+      "contextual_trained"
+    ],
+    "modes": [
+      "no_term",
+      "proper"
+    ],
+    "paired_and_deterministic": true,
+    "validation": "document-disjoint shared v5 validation rows, 100 per available direction",
+    "heldout": "shared v5 test rows opened only after validation passes",
+    "fixed_test": "experiments/tokenizer_embedding/studies.json opened only after validation passes",
+    "initialization_diagnostic": {
+      "max_proper_term_success_drop_pp": 35.0,
+      "max_proper_chrf_drop": 10.0,
+      "execution_policy": "record_only"
+    },
+    "posttraining_gate": {
+      "max_proper_term_success_drop_from_base_pp": 10.0,
+      "max_proper_chrf_drop_from_base": 3.0,
+      "must_recover_term_success_over_expanded_init": true,
+      "must_recover_chrf_over_expanded_init": true
+    }
+  },
+  "automatic_checks": [
+    "all declared input and output SHA-256 hashes",
+    "exactly 340 shared semantic pairs selected only from both models base omissions",
+    "byte-identical train, validation, test, pair-coverage, and SFT rows across models",
+    "all document and source-fingerprint leak checks",
+    "one identically ordered 256-surface tier with model-specific old-subtoken IDs",
+    "at least 20 pilot contexts per token surface and five per semantic pair",
+    "tokenizer round-trip and sentence-context matching",
+    "mean-subtoken initialization",
+    "trainable scope limited to new-token deltas and language self-attention q/k/v/o DoRA",
+    "non-zero first-step embedding and DoRA gradients",
+    "all pre-existing input/output embedding rows unchanged",
+    "new-token embeddings unchanged in stage 2",
+    "exact Slurm-assigned GPU UUID and free-memory gate"
+  ],
+  "stop_conditions": [
+    "the shared selection is not exactly 340 pairs or either model has fewer than four omissions in ten probes for any selected pair",
+    "Qwen and Gemma data or SFT rows differ",
+    "the shared v5 data sufficiency or leak gate fails",
+    "a complete identically ordered 256-surface tier is unavailable",
+    "any selected semantic pair has fewer than five pilot contexts",
+    "any training-tier surface has fewer than 20 pilot contexts or five validation documents",
+    "any CPU tokenizer or sequence-length preflight failure",
+    "Slurm assigns a GPU other than the explicitly approved runtime UUID",
+    "any initialization, trainable-scope, gradient, or embedding-immutability failure",
+    "posttraining validation gate failure before held-out or fixed-test evaluation"
+  ]
+}

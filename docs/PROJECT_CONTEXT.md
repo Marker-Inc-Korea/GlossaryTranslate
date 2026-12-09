@@ -135,6 +135,19 @@ required. The plan maps shared UN documents to the original split/mining identit
 verifies all upstream files, embedded licenses/readmes, and exact document/alignment
 counts before the unchanged leak and scale gates.
 
+That v4 expansion and CPU input preparation completed, but no v4 GPU adaptation was
+submitted. Qwen and Gemma would otherwise have used different 315- and 289-pair term
+sets and different contextual rows. The next separately named v5 comparison instead
+uses one shared set: among the 1,385 fully scored pairs, 349 were omitted by **both**
+base models in at least four of ten independent documents, and the deterministic
+joint-omission ranking freezes the strongest 340. Frequency and tokenizer savings do
+not define semantic difficulty. The v5 expansion is declared to produce byte-identical
+train, validation, and test rows for both models, followed by one identically ordered
+256-surface tokenizer tier with model-specific old-subtoken initialization IDs. CPU
+data expansion and input preparation must pass before any v5 GPU submission. See
+`experiments/contextual_dora/failure_mined_joint_selection_result_v5.json` and
+`experiments/contextual_dora/failure_mined_contextual_pilot_plan_v5.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
@@ -175,9 +188,9 @@ counts before the unchanged leak and scale gates.
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Run the committed model-specific tier-64 contextual embedding + DoRA validation
-   through Slurm, Qwen first and Gemma separately, without opening held-out/fixed
-   tests before each validation gate passes.
+6. Complete the declared shared-340-pair v5 CPU expansion and input gates, then run
+   Qwen and Gemma in parallel through Slurm on approved GPUs without opening
+   held-out/fixed tests before each validation gate passes.
 
 ## Starting a new OMX session
 

@@ -185,6 +185,15 @@ not filled with terms outside the base-failure rule. See the
 [data-expansion/input report](reports/contextual-dora-failure-mined-data-expansion.md), and
 [experiment instructions](experiments/contextual_dora/README.md).
 
+The next declared comparison does not train from the later model-specific v4 inputs.
+It freezes one shared set of 340 directional term pairs that both base models omitted
+in at least four of ten independent documents, then requires byte-identical contextual
+data and SFT rows for Qwen and Gemma. Tokenizer expansion uses the same ordered 256
+surface strings for both models but necessarily preserves model-specific original
+subtoken IDs for mean initialization. This shared v5 CPU preparation must pass all
+support, leakage, and identity gates before GPU training is submitted; it is a staged
+experiment, not a performance claim.
+
 For production planning, see the
 [organization adoption guide](docs/organization-adoption.md). For release steps,
 see [GitHub and Hugging Face publishing](docs/publishing.md). The project's scope

@@ -1,0 +1,282 @@
+{
+  "schema_version": 1,
+  "scope": "one shared 340-pair full-corpus context expansion selected only from expected-target omissions by both deterministic base models",
+  "predecessor": {
+    "path": "experiments/contextual_dora/failure_mined_data_expansion_plan_v4.json",
+    "sha256": "d1a16b2e0b829edf60d2a2bcbe71bc43a346f7eda81714272e61b7cc5cbd9002",
+    "preservation": "the completed model-specific v4 data remains unchanged"
+  },
+  "selection_source": "joint_base_failure_mining_v5",
+  "selection": {
+    "shared_across_models": true,
+    "pairs": 340,
+    "expected_target_present_in_reference": true,
+    "base_no_term_output_omission": {
+      "documents_per_pair_per_model": 10,
+      "minimum_omissions_per_model": 4,
+      "minimum_rate_per_model": 0.4
+    },
+    "frequency_or_token_saving_difficulty_score": false,
+    "ranking": [
+      "joint minimum failed documents descending",
+      "joint total failed documents descending",
+      "joint maximum failed documents descending",
+      "pair_id ascending"
+    ]
+  },
+  "inputs": {
+    "selection_plan": {
+      "path": "experiments/contextual_dora/failure_mined_joint_selection_result_v5.json",
+      "sha256": "c43b0ca12f71644f71c66876332e2581cd95970a917453ba362b5a0f5be3cacb"
+    },
+    "selected_pairs": {
+      "qwen3-30b-a3b": {
+        "path": "results/contextual-dora-failure-mined-v5-joint/selection/selected_pairs.jsonl",
+        "sha256": "4a20c6aa5734441baba2aed5b2fc7902d9c0c8b41b7f2de28c3cd07a771cdb38",
+        "pairs": 340,
+        "selection_manifest": {
+          "path": "experiments/contextual_dora/failure_mined_joint_selection_result_v5.json",
+          "sha256": "c43b0ca12f71644f71c66876332e2581cd95970a917453ba362b5a0f5be3cacb"
+        }
+      },
+      "gemma4-31b": {
+        "path": "results/contextual-dora-failure-mined-v5-joint/selection/selected_pairs.jsonl",
+        "sha256": "4a20c6aa5734441baba2aed5b2fc7902d9c0c8b41b7f2de28c3cd07a771cdb38",
+        "pairs": 340,
+        "selection_manifest": {
+          "path": "experiments/contextual_dora/failure_mined_joint_selection_result_v5.json",
+          "sha256": "c43b0ca12f71644f71c66876332e2581cd95970a917453ba362b5a0f5be3cacb"
+        }
+      }
+    },
+    "mining_documents": {
+      "path": "results/contextual-dora-failure-mined-v3/mining/documents.txt",
+      "sha256": "624b0d36148c963ac3462506234400acb6ff1ae0ca1827c4508704aeba6cf4a6",
+      "count": 4874
+    },
+    "evaluation_config": {
+      "path": "experiments/tokenizer_embedding/studies.json",
+      "sha256": "e08710978c03f242b54460a51eb94554015115ffd63292d699b05fd9165b33c2"
+    },
+    "unpc": {
+      "role": "scan every six-way alignment rather than only the original deterministic 127720-row sample",
+      "expected_aligned_rows": 11365709,
+      "files": {
+        "ids": {
+          "path": "/tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.ids",
+          "sha256": "748a555e07990d1d50cf66aa880700af6a319eae5c0c50565b10c35ee1dac90f"
+        },
+        "en": {
+          "path": "/tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.en",
+          "sha256": "7a3705fb0f917a157252dfa8267fd860774d353fa8e0b5e44e97334d8fffdbd2"
+        },
+        "es": {
+          "path": "/tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.es",
+          "sha256": "6b15e12b8b127a1516482908d1594fd90536e3d58842dc3b0f1a6a08275ac15a"
+        },
+        "ru": {
+          "path": "/tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.ru",
+          "sha256": "44f1444ccad2ab4afbbc1de08135cdc90ef5203a5eeb89d1ebf2bf12c6fba0f1"
+        },
+        "zh": {
+          "path": "/tmp/glossaryrag-public-data/un-corpus/extracted/6way/UNv1.0.6way.zh",
+          "sha256": "a06a2a7141a767c107bc66e579bdb5706b03e295be855aad9df8d8e8036847d5"
+        }
+      }
+    },
+    "wikimedia": {
+      "dump_date": "2026-12-04",
+      "license": "CC BY-SA 4.0",
+      "document_key": "the article/translation identifier before the slash in each record id",
+      "files": [
+        {
+          "direction": "en-es",
+          "path": "/tmp/glossaryrag-public-data/wikimedia-contenttranslation-20261204/cx-corpora.en2es.text.json.gz",
+          "url": "https://dumps.wikimedia.org/other/contenttranslation/20261204/cx-corpora.en2es.text.json.gz",
+          "sha256": "7c80feee9f3b66ca9733af3c8b268136c18b80a33ea21d4e7ac2091afc3b86c3"
+        },
+        {
+          "direction": "en-ru",
+          "path": "/tmp/glossaryrag-public-data/wikimedia-contenttranslation-20261204/cx-corpora.en2ru.text.json.gz",
+          "url": "https://dumps.wikimedia.org/other/contenttranslation/20261204/cx-corpora.en2ru.text.json.gz",
+          "sha256": "fb42f10db94ba98f839f5a5a645eec012cc45e92f06ac57972ad9789dc88f574"
+        },
+        {
+          "direction": "en-zh",
+          "path": "/tmp/glossaryrag-public-data/wikimedia-contenttranslation-20261204/cx-corpora.en2zh.text.json.gz",
+          "url": "https://dumps.wikimedia.org/other/contenttranslation/20261204/cx-corpora.en2zh.text.json.gz",
+          "sha256": "522ec86c7da368d8a213d11e1ca522118cd0ab0eee4d772d4137ea58e78994b9"
+        },
+        {
+          "direction": "zh-en",
+          "path": "/tmp/glossaryrag-public-data/wikimedia-contenttranslation-20261204/cx-corpora.zh2en.text.json.gz",
+          "url": "https://dumps.wikimedia.org/other/contenttranslation/20261204/cx-corpora.zh2en.text.json.gz",
+          "sha256": "ec7572c5903d9d99538c1436bfe5a4db2394caf9d9b5b5dc5a7d6eeab02152a0"
+        }
+      ]
+    },
+    "mining_rows": {
+      "path": "results/contextual-dora-failure-mined-v3/mining/input.jsonl",
+      "sha256": "c616c952b5e86d34ca0e2c0c9a1eb8684cd627c41e4cf769ae39a4148e3092b5",
+      "rows": 13825,
+      "role": "exclude every exact failure-mining source fingerprint across all supplemental corpora",
+      "unique_source_fingerprints": 13621
+    },
+    "opus_sources": [
+      {
+        "corpus": "DGT",
+        "version": "v2021",
+        "source_name": "opus-dgt-v2021-en-es",
+        "source_language": "en",
+        "target_language": "es",
+        "expected_documents": 42599,
+        "expected_alignment_pairs": 5856483,
+        "source_url": "https://joint-research-centre.ec.europa.eu/language-technology-resources/dgt-translation-memory_en",
+        "opus_url": "https://opus.nlpl.eu/datasets/DGT",
+        "latest_update": "OPUS package dated 2026-07-13 for the DGT-TM v2021 release",
+        "owner": "European Commission",
+        "license": "European Commission Decision 2011/833/EU reuse terms; source, update date, and European Commission ownership acknowledgement required",
+        "archive_license_member": "LICENSE",
+        "archive_license_sha256": "0c3fd14c8c4d94ac05632e4dfc90ac673ff6f8aa9e95c9b9cae8c37aaa0277b0",
+        "archive_readme_member": "README",
+        "archive_readme_sha256": "61095edea156398c193c0057b4bf7715256efe3c99ffcdea8d8f029e586be710",
+        "files": {
+          "alignment": {
+            "path": "/tmp/glossaryrag-public-data/opus-dgt-v2021/en-es.xml.gz",
+            "url": "https://object.pouta.csc.fi/OPUS-DGT/v2021/xml/en-es.xml.gz",
+            "sha256": "babc18c30e87bc76762ff0c9482cb6b575a24fb96c4422674b5360e321950cc2"
+          },
+          "source_archive": {
+            "path": "/tmp/glossaryrag-public-data/opus-dgt-v2021/en.zip",
+            "url": "https://object.pouta.csc.fi/OPUS-DGT/v2021/raw/en.zip",
+            "sha256": "fbef7e8a1df28636b1f470e18d5322534a218503af9bd0325e261c8a42fa9ecd"
+          },
+          "target_archive": {
+            "path": "/tmp/glossaryrag-public-data/opus-dgt-v2021/es.zip",
+            "url": "https://object.pouta.csc.fi/OPUS-DGT/v2021/raw/es.zip",
+            "sha256": "f3bc9a7e17cbf0b8db5776a39a3a3425a374ba73a987c9ee3a33ddf98f83ddb4"
+          }
+        },
+        "directions": [
+          "en-es"
+        ]
+      },
+      {
+        "corpus": "UNPC",
+        "version": "v1.0",
+        "source_name": "opus-unpc-v1.0-en-es-pairwise",
+        "source_language": "en",
+        "target_language": "es",
+        "directions": [
+          "en-es"
+        ],
+        "expected_documents": 127036,
+        "expected_alignment_pairs": 28796588,
+        "source_url": "https://www.un.org/dgacm/en/content/uncorpus",
+        "opus_url": "https://opus.nlpl.eu/datasets/UNPC",
+        "latest_update": "OPUS package dated 2019-07-22 for United Nations Parallel Corpus v1.0",
+        "owner": "United Nations",
+        "license": "United Nations Parallel Corpus v1.0 disclaimer; acknowledge the United Nations as source",
+        "archive_license_member": "LICENSE",
+        "archive_license_sha256": "e0809c7f2f3a989cfe405dab34fa7df4799c47fa8bad02d123769cd436e6baea",
+        "archive_readme_member": "README",
+        "archive_readme_sha256": "ff69b814ddc8ef4660907d3774a99ecf97c3beade15875b0d67385e6e8acc001",
+        "document_identity": "upstream document path shared with the six-way release, so mining exclusion and split assignment remain identical",
+        "files": {
+          "alignment": {
+            "path": "/tmp/glossaryrag-public-data/opus-unpc-v1.0/en-es.xml.gz",
+            "url": "https://object.pouta.csc.fi/OPUS-UNPC/v1.0/xml/en-es.xml.gz",
+            "sha256": "81e8358a23c2a4f3b02523e79ce6b919bfdd334e9b6f8b49df875cfb0950494d"
+          },
+          "source_archive": {
+            "path": "/tmp/glossaryrag-public-data/opus-unpc-v1.0/en.zip",
+            "url": "https://object.pouta.csc.fi/OPUS-UNPC/v1.0/raw/en.zip",
+            "sha256": "33aaf4f35ee3e600bff2172e4e9bda1665b95b8aad9e84dd3a485ac61aca9b85"
+          },
+          "target_archive": {
+            "path": "/tmp/glossaryrag-public-data/opus-unpc-v1.0/es.zip",
+            "url": "https://object.pouta.csc.fi/OPUS-UNPC/v1.0/raw/es.zip",
+            "sha256": "f8d464dbaa7f01b48a7ff722d1a40837d199f3e852dd4f0e74daaa7ecfe12379"
+          }
+        }
+      }
+    ]
+  },
+  "quality_filters": {
+    "minimum_characters": 20,
+    "maximum_characters": 1400,
+    "source_selected_term_required": true,
+    "expected_target_in_reference_required": true,
+    "empty_rows_excluded": true,
+    "identical_cross_language_wikimedia_rows_excluded": true,
+    "exact_bilingual_duplicates_excluded_per_model": true,
+    "fixed_evaluation_source_fingerprints_excluded": true,
+    "failure_mining_documents_excluded_from_all_unpc_rows": true,
+    "dgt_document_grouping": "OPUS source document; all alignment links from one source document share one split",
+    "dgt_reuse_attribution_in_metadata": true,
+    "failure_mining_source_fingerprints_excluded_across_all_sources": true,
+    "opus_unpc_document_identity_shared_with_six_way": true,
+    "opus_xml_parser_policy": {
+      "strict_parse_first": true,
+      "repair": "on strict parse failure, escape only bare ampersands and parse again",
+      "scope": "fixed-hash OPUS archives; repair affects malformed XML metadata and does not alter extracted sentence text",
+      "all_other_parse_errors": "hard error",
+      "full_archive_audit": {
+        "path": "experiments/contextual_dora/failure_mined_opus_xml_audit_v4.json",
+        "sha256": "f6f116f1712a9ab0349fc8a30de230e434410d6988c04f929021f8c9bc723a5a"
+      },
+      "expected_bare_ampersand_repaired_documents": {
+        "opus_unpc_source_documents_bare_ampersand_repaired": 2,
+        "opus_unpc_target_documents_bare_ampersand_repaired": 2
+      }
+    }
+  },
+  "split": {
+    "method": "document SHA-256",
+    "seed": "failure-selected-data-v3",
+    "train_ratio": 0.8,
+    "validation_ratio": 0.1,
+    "test_ratio": 0.1
+  },
+  "data_sufficiency_gate": {
+    "minimum_train_rows": 430880,
+    "minimum_train_ready_pairs": 64,
+    "train_ready_pair": {
+      "minimum_train_rows": 50,
+      "minimum_train_documents": 30,
+      "minimum_validation_documents": 5,
+      "minimum_test_documents": 5
+    },
+    "reason": "match the 430,880-row aggregate reference-method scale and retain at least 64 independently document-supported hard pairs"
+  },
+  "output_identity_gate": {
+    "models": [
+      "qwen3-30b-a3b",
+      "gemma4-31b"
+    ],
+    "exact_same_train_validation_test_rows": true,
+    "exact_same_pair_coverage": true
+  },
+  "output_root": "results/contextual-dora-failure-mined-v5-joint/data",
+  "stop_conditions": [
+    "joint selected-pair or manifest SHA-256 mismatch",
+    "fewer or more than 340 shared semantic pairs",
+    "any pair with fewer than four expected-target omissions in either model's ten documents",
+    "any frequency or token-saving semantic difficulty score",
+    "any output split or row difference between Qwen and Gemma",
+    "any failure-mining document in an expanded UN split",
+    "any fixed TICO/WMT source fingerprint in output",
+    "any document overlap across train, validation, and test",
+    "fewer than 430880 training rows or fewer than 64 train-ready pairs",
+    "any exact failure-mining source fingerprint in any output source",
+    "DGT input, embedded LICENSE, or embedded README SHA-256 mismatch",
+    "DGT alignment document or pair count differs from 42,599 documents and 5,856,483 links",
+    "OPUS UNPC input, embedded LICENSE, or embedded README SHA-256 mismatch",
+    "OPUS UNPC English-Spanish alignment count differs from 127,036 documents and 28,796,588 links",
+    "an OPUS UNPC mining document or exact mining source fingerprint appears in output",
+    "an OPUS raw XML parse failure cannot be repaired solely by escaping bare ampersands",
+    "the fixed-hash UNPC pairwise scan repairs other than exactly two English and two Spanish source documents"
+  ],
+  "gpu_work": false,
+  "raw_text_redistributed": false
+}

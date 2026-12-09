@@ -557,3 +557,53 @@ pairs selected solely by the 6-of-10 base omission rule.
 candidates and partial SFT remain ignored under job-specific paths. The exact failure
 and aggregate support counts are recorded in
 `experiments/contextual_dora/failure_mined_input_preparation_attempt_v4.json`.
+
+## 26. Use one shared 340-pair dataset for the Qwen/Gemma comparison
+
+**Date:** 2026-12-09
+
+**Decision:** Do not submit GPU training from the completed model-specific v4 inputs.
+Create a separately named v5 comparison in which Qwen and Gemma use the same 340
+directional semantic term pairs, byte-identical train/validation/test rows, the same
+ordered new-token surfaces, and byte-identical SFT rows. Keep all v4 data and CPU
+preparation outputs unchanged as predecessor evidence.
+
+**Semantic selection:** Start from the 1,385 pairs that were scored on exactly ten
+independent documents for each deterministic base/no-term model. A pair is jointly
+eligible only when the expected target is present in the reference and absent from
+**each** model's output in at least four of ten documents. This produces 349 jointly
+eligible pairs. Rank only by the lower of the two omission counts, then their sum,
+then their maximum, and finally `pair_id`; freeze the first 340. The selected set has
+119 pairs at a 10/10 joint minimum, 27 at 9/10, 27 at 8/10, 31 at 7/10, 24 at
+6/10, 53 at 5/10, and 59 at 4/10. Frequency, document frequency, fragmentation, and
+token saving remain ineligible semantic-difficulty signals.
+
+**Shared data and tokenizer boundary:** Scan the same fixed-hash public sources and
+apply the same document split, mining exclusion, fixed-evaluation exclusion, and
+duplicate filters as v4. Pass the same selected-pair file to both expansion outputs
+and require exact hashes for train, validation, test, and pair coverage. Candidate
+frequency and support still come only from train plus a validation availability gate.
+Intersect the two tokenizer-eligible surfaces and create one identically ordered
+256-surface tier, while retaining model-specific old-subtoken IDs for decomposition-
+mean initialization. This distinction keeps the semantic 340-pair dataset shared
+without pretending that Qwen and Gemma have the same base vocabulary.
+
+**SFT and execution gate:** Stage 1 may use every shared selected-term contextual row,
+including rows without a newly added surface, so DoRA can learn all 340 semantic
+pairs. The 8,000-row pilot prefix must contain at least five contexts per semantic
+pair and twenty per shared added-token surface. The full SFT remains 302,774
+contextual rows, 128,106 replay rows, and 4,500 validation rows. No GPU job may start
+until the CPU Slurm expansion proves byte-identical model data and the input job proves
+byte-identical SFT rows, complete shared tier-256 support, tokenizer round-trip, and
+all prior leak gates.
+
+**Evidence and paths:** The aggregate selection evidence and selected-pair output hash
+are in
+`experiments/contextual_dora/failure_mined_joint_selection_result_v5.json`. The
+committed declarations and CPU entry points are
+`experiments/contextual_dora/failure_mined_data_expansion_plan_v5.json`,
+`experiments/contextual_dora/failure_mined_contextual_pilot_plan_v5.json`,
+`experiments/slurm/run_failure_context_expansion_v5.sbatch`, and
+`experiments/slurm/run_failure_input_preparation_v5.sbatch`. Raw terms, contexts,
+predictions, token lists, learned weights, and `.omx/` remain excluded from product
+commits.

@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "selection_rule": "expected target is present in the reference and absent from each model's deterministic base no-term output in at least the declared number of ten independent documents",
+  "difficulty_uses_frequency_or_token_saving": false,
+  "models": [
+    "qwen3-30b-a3b",
+    "gemma4-31b"
+  ],
+  "documents_per_pair_per_model": 10,
+  "minimum_failed_documents_per_model": 4,
+  "ranking": [
+    "joint minimum failed documents descending",
+    "joint total failed documents descending",
+    "joint maximum failed documents descending",
+    "pair_id ascending"
+  ],
+  "inputs": {
+    "qwen3-30b-a3b": {
+      "all_pairs": {
+        "path": "results/contextual-dora-failure-mined-v3/mining/qwen3-30b-a3b/all_pairs.jsonl",
+        "sha256": "0fb9a3edc827fd4885076c9338a164cce3049a7efb515816311281e558f3c26b"
+      },
+      "selection_manifest": {
+        "path": "results/contextual-dora-failure-mined-v3/mining/qwen3-30b-a3b/selection_manifest.json",
+        "sha256": "a2ca6c4bee76a6920e00b0d92738f2c95aa436e63fa900d47222f4b19702c020"
+      }
+    },
+    "gemma4-31b": {
+      "all_pairs": {
+        "path": "results/contextual-dora-failure-mined-v3/mining/gemma4-31b/all_pairs.jsonl",
+        "sha256": "055f487d2782d4922cd051b9441ec662a0f3ede586935fc7079e973c3636b4ee"
+      },
+      "selection_manifest": {
+        "path": "results/contextual-dora-failure-mined-v3/mining/gemma4-31b/selection_manifest.json",
+        "sha256": "6f5cd9afec5a515112c35be557ae421e44c78611a7a9a63493145a0727a599b7"
+      }
+    }
+  },
+  "counts": {
+    "scored_pairs": 1385,
+    "jointly_eligible_pairs": 349,
+    "selected_pairs": 340,
+    "selected_joint_minimum_failure_distribution": {
+      "4": 59,
+      "5": 53,
+      "6": 24,
+      "7": 31,
+      "8": 27,
+      "9": 27,
+      "10": 119
+    },
+    "selected_joint_total_failure_distribution": {
+      "9": 21,
+      "10": 26,
+      "11": 18,
+      "12": 18,
+      "13": 12,
+      "14": 27,
+      "15": 22,
+      "16": 19,
+      "17": 16,
+      "18": 20,
+      "19": 22,
+      "20": 119
+    },
+    "selected_directions": {
+      "English->Russian": 81,
+      "English->Simplified Chinese": 119,
+      "English->Spanish": 53,
+      "Simplified Chinese->English": 87
+    },
+    "last_selected_rank_key": {
+      "minimum": 4,
+      "total": 9,
+      "maximum": 5
+    },
+    "first_excluded_rank_key": {
+      "minimum": 4,
+      "total": 8,
+      "maximum": 4
+    }
+  },
+  "output": {
+    "path": "results/contextual-dora-failure-mined-v5-joint/selection/selected_pairs.jsonl",
+    "sha256": "4a20c6aa5734441baba2aed5b2fc7902d9c0c8b41b7f2de28c3cd07a771cdb38"
+  }
+}
