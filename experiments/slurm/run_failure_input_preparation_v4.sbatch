@@ -74,6 +74,8 @@ prepare_model() {
     --revision "$revision" \
     --cache-dir "$CACHE_DIR" \
     --input "$data_dir/train.jsonl" \
+    --support-input "$data_dir/validation.jsonl" \
+    --min-support-doc-frequency 5 \
     --annotations-only \
     --min-frequency 10 \
     --min-doc-frequency 10 \

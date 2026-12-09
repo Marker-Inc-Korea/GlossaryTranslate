@@ -24,8 +24,10 @@ from experiments.contextual_dora.build_sft import build_sft_rows
 from experiments.contextual_dora.candidate_analysis import (
     _glossary_strings,
     _tier_document_floors,
+    _validation_support_rows,
     analyze_annotated_candidates,
     analyze_candidates,
+    annotated_support_document_frequencies,
     build_nested_tiers,
 )
 from experiments.contextual_dora.check_failure_inputs import check_failure_inputs
@@ -1140,6 +1142,38 @@ def test_annotated_candidate_analysis_uses_term_matched_rows() -> None:
     assert by_token["banco central"].target_count == 2
 
 
+def test_annotated_support_counts_documents_without_rescoring() -> None:
+    rows = [
+        {
+            **_context("1", "doc-a", "Central bank.", "Banco central."),
+            "proper_terms": [
+                {"source": "central bank", "target": "banco central"}
+            ],
+        },
+        {
+            **_context("2", "doc-a", "Central bank again.", "Banco central."),
+            "proper_terms": [
+                {"source": "central bank", "target": "banco central"}
+            ],
+        },
+        {
+            **_context("3", "doc-b", "Central bank.", "Otra frase."),
+            "proper_terms": [{"source": "central bank", "target": "otro"}],
+        },
+    ]
+
+    counts = annotated_support_document_frequencies(
+        {"central bank": (1, 2), "banco central": (3, 4)}, rows
+    )
+
+    assert counts == {"central bank": 2, "banco central": 1}
+
+    validation_rows = [dict(row, split="validation") for row in rows]
+    assert len(_validation_support_rows(validation_rows)) == 3
+    with pytest.raises(ValueError, match="unsupported split"):
+        _validation_support_rows([dict(rows[0], split="test")])
+
+
 def test_glossary_candidate_strings_normalize_whitespace() -> None:
     rows = [
         {
@@ -1200,6 +1234,20 @@ def test_nested_tiers_raise_exposure_floor_for_smaller_pilots() -> None:
     assert min(row.doc_count for row in tiers[64]) >= 500
     assert {row.token for row in tiers[64]} <= {row.token for row in tiers[128]}
     assert {row.token for row in tiers[128]} <= {row.token for row in tiers[256]}
+
+    supported = {row.token for row in candidates[:300]}
+    supported_tiers = build_nested_tiers(
+        candidates,
+        min_frequency=10,
+        min_doc_frequency=10,
+        document_floors=floors,
+        allowed_tokens=supported,
+    )
+    assert len(supported_tiers[256]) == 256
+    assert len(supported_tiers[512]) == 300
+    assert all(
+        row.token in supported for rows in supported_tiers.values() for row in rows
+    )
 
 
 def test_training_rows_require_split_document_and_fingerprints() -> None:

@@ -46,7 +46,7 @@
       512
     ],
     "training_tier": 256,
-    "largest_tier_policy": "Use 256 only when complete for both models; never backfill with a term outside the frozen base-omission selections.",
+    "largest_tier_policy": "Use the largest declared nested tier complete for both models after independent train-frequency and validation/test support gates; never backfill with a term outside the frozen base-omission selections.",
     "score": "log1p(count) * (1 + token_saving) * sqrt(min(char_len, 12)) * side_bonus",
     "difficulty_role_of_score": "none; frequency, document frequency, fragmentation, and token saving rank surfaces only after semantic pairs pass the 6-of-10 base-omission rule",
     "min_frequency": 10,
@@ -66,7 +66,16 @@
       16
     ],
     "counting": "training-split proper_terms annotations only",
-    "root": "results/contextual-dora-failure-mined-v4-expanded/candidates/{model_key}"
+    "root": "results/contextual-dora-failure-mined-v4-expanded/candidates/{model_key}",
+    "split_support_filter": {
+      "role": "eligibility only; validation never changes train frequency, rank, or score; held-out test remains closed",
+      "minimum_validation_documents": 5,
+      "result_of_train_only_tier_audit": {
+        "qwen_validation_supported_eligible_surfaces": 531,
+        "gemma_validation_supported_eligible_surfaces": 458,
+        "largest_complete_declared_tier_for_both": 256
+      }
+    }
   },
   "sft": {
     "stage1_contextual_rows": 302774,
@@ -147,6 +156,7 @@
   "automatic_checks": [
     "all declared input and output SHA-256 hashes",
     "all document and source-fingerprint leak checks",
+    "every training-tier surface occurs in at least five validation documents without affecting its train-only score",
     "complete 256-token tier for each model",
     "at least 20 selected stage-1 pilot contexts per token",
     "tokenizer round-trip and sentence-context matching",
@@ -160,6 +170,7 @@
   "stop_conditions": [
     "either model fails the unchanged v4 data sufficiency or leak gate",
     "either model lacks a complete 256-token tier",
+    "any training-tier surface occurs in fewer than five validation documents",
     "the 8,000-row pilot prefix cannot provide 20 contextual rows per token",
     "any CPU tokenizer or sequence-length preflight failure",
     "Slurm assigns a GPU other than the explicitly approved runtime UUID",

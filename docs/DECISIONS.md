@@ -526,3 +526,34 @@ and preserved under
 plan pins the audit hash and the expected repair counts before another CPU Slurm
 submission. This is not tolerant parsing, does not invent aligned text, and does not
 relax any term-selection, scale, split, or leakage gate.
+
+## 25. Require repeated split support for each tokenizer surface
+
+**Date:** 2026-12-09
+
+**Decision:** Continue to derive and score tokenizer surfaces from the training split
+only, but make a surface eligible for a training tier only when its exact form also
+occurs in at least five validation documents. Validation occurrence is an
+availability gate only: it cannot change a surface's training frequency, rank,
+token-saving score, or semantic difficulty. Held-out test data remains closed and
+cannot select or rank tokenizer tiers.
+
+**Reason:** The completed v4 data expansion supports 649,344 Qwen and 509,378 Gemma
+training rows, but the first input-preparation attempt exposed a casing-level split
+coverage gap. One Gemma surface in the train-ranked 256 tier had no validation
+context. Expanding to the train-only 512 tier would leave six Qwen and ten Gemma
+surfaces without any validation context. This would make paired validation incomplete
+even though the underlying semantic pairs are well supported.
+
+**Scale result:** Applying the independent five-validation-document floor leaves 531
+eligible Qwen surfaces and 458 Gemma surfaces. Thus 256 is the largest declared
+64/128/256/512 tier complete for both models; 512 is not justified without semantic
+or casing
+backfill. The 256 choice therefore follows observed repeated support rather than an
+arbitrary quota. The semantic hard-term sets remain the frozen 315 Qwen and 289 Gemma
+pairs selected solely by the 6-of-10 base omission rule.
+
+**Preservation:** CPU job `16182` stopped before any GPU work. Its train-only
+candidates and partial SFT remain ignored under job-specific paths. The exact failure
+and aggregate support counts are recorded in
+`experiments/contextual_dora/failure_mined_input_preparation_attempt_v4.json`.

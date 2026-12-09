@@ -30,6 +30,22 @@ def _parser() -> argparse.ArgumentParser:
         description="Score tokenizer-expansion candidates and create nested tiers"
     )
     parser.add_argument("--input", type=Path, action="append", required=True)
+    parser.add_argument(
+        "--support-input",
+        type=Path,
+        action="append",
+        default=[],
+        help=(
+            "document-disjoint validation rows used only as an eligibility "
+            "floor, never for candidate scoring"
+        ),
+    )
+    parser.add_argument(
+        "--min-support-doc-frequency",
+        type=int,
+        default=0,
+        help="minimum documents required independently in every --support-input",
+    )
     parser.add_argument("--legacy-manifest", type=Path)
     parser.add_argument("--model")
     parser.add_argument("--revision")
@@ -224,6 +240,39 @@ def analyze_annotated_candidates(
     return rank_candidates(candidates)
 
 
+def annotated_support_document_frequencies(
+    inventory: Mapping[str, tuple[int, ...]],
+    rows: Iterable[Mapping[str, Any]],
+) -> dict[str, int]:
+    """Count annotation-bearing documents without changing train-only scores."""
+    normalized_inventory = {normalize_text(token): token for token in inventory}
+    documents: dict[str, set[str]] = {token: set() for token in inventory}
+    for index, row in enumerate(rows):
+        document_id = str(row.get("document_id") or row.get("id") or index)
+        for term in row.get("proper_terms") or ():
+            if not isinstance(term, Mapping):
+                continue
+            for key in ("source", "target"):
+                normalized = normalize_text(str(term.get(key) or ""))
+                token = normalized_inventory.get(normalized)
+                if token is not None:
+                    documents[token].add(document_id)
+    return {token: len(values) for token, values in documents.items()}
+
+
+def _validation_support_rows(
+    rows: Iterable[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    checked = assert_training_rows(rows)
+    support_splits = {str(row["split"]) for row in checked}
+    if support_splits != {"validation"}:
+        raise ValueError(
+            "support input may contain only validation rows; held-out test data "
+            "must not select tokenizer tiers"
+        )
+    return checked
+
+
 def _tier_summary(rows: list[Candidate]) -> dict[str, Any]:
     def distribution(values: list[int]) -> dict[str, float | int]:
         if not values:
@@ -283,6 +332,7 @@ def build_nested_tiers(
     min_frequency: int,
     min_doc_frequency: int,
     document_floors: Mapping[int, int],
+    allowed_tokens: set[str] | None = None,
 ) -> dict[int, list[Candidate]]:
     base = [
         row
@@ -292,6 +342,7 @@ def build_nested_tiers(
             min_frequency=min_frequency,
             min_doc_frequency=min_doc_frequency,
         )
+        and (allowed_tokens is None or row.token in allowed_tokens)
     ]
     tiers = {}
     selected: list[Candidate] = []
@@ -315,6 +366,17 @@ def main() -> int:
         raise SystemExit(
             "--legacy-manifest is evaluation-derived and allowed only with "
             "--evaluation-audit-only"
+        )
+    if args.min_support_doc_frequency < 0:
+        raise SystemExit("--min-support-doc-frequency cannot be negative")
+    if args.support_input and args.evaluation_audit_only:
+        raise SystemExit("--support-input is only valid for training tiers")
+    if args.support_input and not args.annotations_only:
+        raise SystemExit("--support-input requires --annotations-only")
+    if bool(args.support_input) != bool(args.min_support_doc_frequency):
+        raise SystemExit(
+            "--support-input and a positive --min-support-doc-frequency are "
+            "required together"
         )
     if args.output.exists() and any(args.output.iterdir()):
         raise SystemExit(f"output directory is not empty: {args.output}")
@@ -347,6 +409,35 @@ def main() -> int:
         if args.annotations_only
         else analyze_candidates(inventory, contexts)
     )
+    support_inputs = []
+    support_counts: list[dict[str, int]] = []
+    for path in args.support_input:
+        try:
+            support_rows = _validation_support_rows(read_jsonl(path))
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        counts = annotated_support_document_frequencies(inventory, support_rows)
+        support_counts.append(counts)
+        support_inputs.append(
+            {
+                "path": str(path),
+                "sha256": sha256_file(path),
+                "rows": len(support_rows),
+                "splits": ["validation"],
+            }
+        )
+    allowed_tokens = (
+        {
+            token
+            for token in inventory
+            if all(
+                counts[token] >= args.min_support_doc_frequency
+                for counts in support_counts
+            )
+        }
+        if support_counts
+        else None
+    )
     eligible = [
         row
         for row in ranked
@@ -355,6 +446,7 @@ def main() -> int:
             min_frequency=args.min_frequency,
             min_doc_frequency=args.min_doc_frequency,
         )
+        and (allowed_tokens is None or row.token in allowed_tokens)
     ]
     try:
         document_floors = _tier_document_floors(
@@ -368,14 +460,25 @@ def main() -> int:
         min_frequency=args.min_frequency,
         min_doc_frequency=args.min_doc_frequency,
         document_floors=document_floors,
+        allowed_tokens=allowed_tokens,
     )
     args.output.mkdir(parents=True, exist_ok=True)
-    write_jsonl(args.output / "all_candidates.jsonl", (row.to_dict() for row in ranked))
+
+    def serialized(row: Candidate) -> dict[str, Any]:
+        payload = row.to_dict()
+        if support_counts:
+            payload["support_document_frequencies"] = {
+                str(spec["path"]): counts[row.token]
+                for spec, counts in zip(support_inputs, support_counts, strict=True)
+            }
+        return payload
+
+    write_jsonl(args.output / "all_candidates.jsonl", (serialized(row) for row in ranked))
     tier_summaries = {}
     for tier_size in TIERS:
         tier = tiers[tier_size]
         tier_path = args.output / f"tier-{tier_size}.jsonl"
-        write_jsonl(tier_path, (row.to_dict() for row in tier))
+        write_jsonl(tier_path, (serialized(row) for row in tier))
         tier_summaries[str(tier_size)] = {
             **_tier_summary(tier),
             "requested": tier_size,
@@ -384,6 +487,12 @@ def main() -> int:
             "sha256": sha256_file(tier_path),
             "eligible_for_training": eligible_for_training,
             "min_doc_frequency_filter": document_floors[tier_size],
+            "support_document_frequency_minimums": {
+                str(spec["path"]): min(
+                    (counts[row.token] for row in tier), default=0
+                )
+                for spec, counts in zip(support_inputs, support_counts, strict=True)
+            },
         }
     summary = {
         "schema_version": 1,
@@ -393,6 +502,14 @@ def main() -> int:
         "input_files": [
             {"path": str(path), "sha256": sha256_file(path)} for path in args.input
         ],
+        "support_filter": {
+            "role": "eligibility only; train-only frequency, rank, and score unchanged",
+            "minimum_documents_per_input": args.min_support_doc_frequency,
+            "inputs": support_inputs,
+            "eligible_inventory_count": (
+                len(allowed_tokens) if allowed_tokens is not None else len(inventory)
+            ),
+        },
         "score_formula": (
             "log1p(count) * (1 + token_saving) * sqrt(min(char_len, 12)) * side_bonus"
         ),

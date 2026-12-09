@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "attempt": {
+    "slurm_job_id": "16182",
+    "state": "FAILED",
+    "elapsed": "00:07:21",
+    "exit_code": "1:0",
+    "gpu_requested": false
+  },
+  "inputs": {
+    "data_expansion_job": "16181",
+    "data_expansion_status": "PASS",
+    "candidate_policy": "train-only frequency and document frequency without a split-surface support filter"
+  },
+  "failure": {
+    "phase": "Gemma tier-256 SFT validation-context coverage",
+    "category": "one train-ranked token surface had no exact-casing validation context",
+    "term_strings_committed": false
+  },
+  "independent_cross_split_audit": {
+    "role": "validation availability only; held-out test is not used to select or rank tokenizer tiers",
+    "minimum_validation_documents": 5,
+    "qwen3-30b-a3b": {
+      "validation_supported_eligible_surfaces": 531,
+      "original_tier_256_zero_validation_surfaces": 0,
+      "original_tier_512_zero_validation_surfaces": 6
+    },
+    "gemma4-31b": {
+      "validation_supported_eligible_surfaces": 458,
+      "original_tier_256_zero_validation_surfaces": 1,
+      "original_tier_512_zero_validation_surfaces": 10
+    },
+    "largest_complete_declared_tier_for_both_models": 256
+  },
+  "resolution": {
+    "selection_difficulty_unchanged": "only frozen 6-of-10 base omissions remain semantically eligible",
+    "ranking_unchanged": "frequency, document frequency, fragmentation, and token saving remain train-only surface-ranking signals",
+    "new_availability_gate": "each selected surface must occur in at least five validation documents; held-out test remains closed",
+    "rerun_required": true
+  },
+  "preservation": {
+    "candidates": "results/contextual-dora-failure-mined-v4-expanded/candidates-train-only-job16182",
+    "sft": "results/contextual-dora-failure-mined-v4-expanded/sft-train-only-job16182",
+    "overwritten": false,
+    "accepted_as_training_input": false
+  }
+}
