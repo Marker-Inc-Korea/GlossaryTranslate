@@ -607,3 +607,17 @@ committed declarations and CPU entry points are
 `experiments/slurm/run_failure_input_preparation_v5.sbatch`. Raw terms, contexts,
 predictions, token lists, learned weights, and `.omx/` remain excluded from product
 commits.
+
+**Execution evidence:** CPU Slurm jobs `16199` and `16209` completed successfully.
+Both model paths have byte-identical files containing 641,463 train, 76,753
+validation, and 64,164 test rows across 24,245/2,959/2,985 documents, respectively.
+There are 657,626 train term annotations (1.025 per row on average), 277 pairs meet
+the stronger train-ready definition, and every declared overlap or exact-duplicate
+count is zero. The tokenizer audit finds complete shared 64/128/256/512 surface
+tiers; the predeclared GPU run remains tier 256 rather than changing scale after the
+audit. Both tier-256 tokenizers pass round-trip and sequence checks. The byte-identical
+435,380-row SFT contains all 340 semantic pairs in stage 1, with a minimum of twelve
+full-stage contexts per pair; its pilot minimums are exactly five per semantic pair
+and twenty per added surface. Exact hashes and ignored artifact paths are recorded in
+`experiments/contextual_dora/failure_mined_input_preparation_result_v5.json`. This is
+input evidence only and makes no model-performance claim.

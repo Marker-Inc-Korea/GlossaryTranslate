@@ -191,8 +191,11 @@ in at least four of ten independent documents, then requires byte-identical cont
 data and SFT rows for Qwen and Gemma. Tokenizer expansion uses the same ordered 256
 surface strings for both models but necessarily preserves model-specific original
 subtoken IDs for mean initialization. This shared v5 CPU preparation must pass all
-support, leakage, and identity gates before GPU training is submitted; it is a staged
-experiment, not a performance claim.
+support, leakage, and identity gates before GPU training is submitted. Those CPU gates
+now pass with byte-identical 641,463-row training pools and a byte-identical 435,380-row
+SFT; every one of the 340 semantic pairs and 256 shared new-token surfaces meets the
+declared pilot exposure floor. GPU training and evaluation have not yet run, so this
+is input evidence rather than a performance claim.
 
 For production planning, see the
 [organization adoption guide](docs/organization-adoption.md). For release steps,

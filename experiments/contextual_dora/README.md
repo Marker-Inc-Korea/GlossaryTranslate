@@ -344,6 +344,14 @@ and at least twenty per added-token surface. Do not submit
 `run_contextual_dora_failure_mined_v5.sbatch` until both CPU gates pass and their
 result hashes are committed.
 
+Both CPU jobs now pass. The model paths have byte-identical 641,463/76,753/64,164
+train/validation/test rows, and the shared SFT hash covers 302,774 contextual +
+128,106 replay + 4,500 validation rows. All 340 pairs occur in stage 1 and satisfy the
+five-context pilot floor; all 256 training-tier surfaces satisfy the twenty-context
+floor and both tokenizer round-trip checks. The compact result-only evidence is in
+`failure_mined_input_preparation_result_v5.json`. Commit that evidence before GPU
+submission; do not treat CPU input success as a translation-quality result.
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any

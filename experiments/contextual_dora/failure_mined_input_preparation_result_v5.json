@@ -1,0 +1,371 @@
+{
+  "schema_version": 1,
+  "scope": "completed CPU preparation for the shared 340-pair v5 contextual embedding plus DoRA comparison",
+  "source_git_commit": "0b1f6f6",
+  "slurm": {
+    "context_expansion": {
+      "job_id": "16199",
+      "state": "COMPLETED",
+      "elapsed": "03:55:23",
+      "exit_code": "0:0"
+    },
+    "input_preparation": {
+      "job_id": "16209",
+      "state": "COMPLETED",
+      "elapsed": "00:17:24",
+      "exit_code": "0:0"
+    },
+    "gpu_work_submitted": false
+  },
+  "declarations": {
+    "experiments/contextual_dora/failure_mined_joint_selection_result_v5.json": {
+      "path": "experiments/contextual_dora/failure_mined_joint_selection_result_v5.json",
+      "sha256": "c43b0ca12f71644f71c66876332e2581cd95970a917453ba362b5a0f5be3cacb"
+    },
+    "experiments/contextual_dora/failure_mined_data_expansion_plan_v5.json": {
+      "path": "experiments/contextual_dora/failure_mined_data_expansion_plan_v5.json",
+      "sha256": "9127e3330436ee5375ea244d62f5e0f5c57c7d2bde806f05b5feef3b45c7468e"
+    },
+    "experiments/contextual_dora/failure_mined_contextual_pilot_plan_v5.json": {
+      "path": "experiments/contextual_dora/failure_mined_contextual_pilot_plan_v5.json",
+      "sha256": "737f8351be0d680837bb5cdcc389e717b68ab8fe6dce31317ac5787e0831d371"
+    },
+    "experiments/slurm/run_failure_context_expansion_v5.sbatch": {
+      "path": "experiments/slurm/run_failure_context_expansion_v5.sbatch",
+      "sha256": "9434f1af05647bc1c9d6a7e706952d69689fe5342359ce3a073e8d03f439eafb"
+    },
+    "experiments/slurm/run_failure_input_preparation_v5.sbatch": {
+      "path": "experiments/slurm/run_failure_input_preparation_v5.sbatch",
+      "sha256": "c68ef8fe3c2df86325b16cc3a1f000844e99fa94ca0c0fa35c98312c47972866"
+    },
+    "experiments/slurm/run_contextual_dora_failure_mined_v5.sbatch": {
+      "path": "experiments/slurm/run_contextual_dora_failure_mined_v5.sbatch",
+      "sha256": "8424a30514401e2751c52c7c31cedc820db6144b5042cbd10d5438a5a2322835"
+    }
+  },
+  "selection": {
+    "scored_pairs": 1385,
+    "jointly_eligible_pairs": 349,
+    "selected_pairs": 340,
+    "minimum_failed_documents_per_model": 4,
+    "documents_per_pair_per_model": 10,
+    "difficulty_uses_frequency_or_token_saving": false,
+    "selected_pairs_sha256": "4a20c6aa5734441baba2aed5b2fc7902d9c0c8b41b7f2de28c3cd07a771cdb38",
+    "directions": {
+      "English->Russian": 81,
+      "English->Simplified Chinese": 119,
+      "English->Spanish": 53,
+      "Simplified Chinese->English": 87
+    }
+  },
+  "shared_data": {
+    "identical_for_models": [
+      "qwen3-30b-a3b",
+      "gemma4-31b"
+    ],
+    "aggregate": {
+      "path": "results/contextual-dora-failure-mined-v5-joint/data/aggregate.json",
+      "sha256": "bdf013d8fe3a02e6a0e9d17e7f20b0cc7d201921c550c88bb94fcc4fa709b7ae"
+    },
+    "rows": {
+      "test": 64164,
+      "train": 641463,
+      "validation": 76753
+    },
+    "documents": {
+      "train": 24245,
+      "validation": 2959,
+      "test": 2985
+    },
+    "source_rows": {
+      "train": {
+        "opus-dgt-v2021-en-es": 28960,
+        "opus-unpc-v1.0-en-es-pairwise": 179602,
+        "unpc-v1-full-six-way": 425532,
+        "wikimedia-contenttranslation-20261204": 7369
+      },
+      "validation": {
+        "opus-dgt-v2021-en-es": 3257,
+        "opus-unpc-v1.0-en-es-pairwise": 21512,
+        "unpc-v1-full-six-way": 51132,
+        "wikimedia-contenttranslation-20261204": 852
+      },
+      "test": {
+        "opus-dgt-v2021-en-es": 3408,
+        "opus-unpc-v1.0-en-es-pairwise": 18792,
+        "unpc-v1-full-six-way": 41071,
+        "wikimedia-contenttranslation-20261204": 893
+      }
+    },
+    "direction_rows": {
+      "train": {
+        "English->Russian": 45080,
+        "English->Simplified Chinese": 118392,
+        "English->Spanish": 382626,
+        "Simplified Chinese->English": 95365
+      },
+      "validation": {
+        "English->Russian": 5655,
+        "English->Simplified Chinese": 14751,
+        "English->Spanish": 44785,
+        "Simplified Chinese->English": 11562
+      },
+      "test": {
+        "English->Russian": 4802,
+        "English->Simplified Chinese": 11535,
+        "English->Spanish": 38900,
+        "Simplified Chinese->English": 8927
+      }
+    },
+    "term_annotations": {
+      "train": 657626,
+      "validation": 78821,
+      "test": 65626
+    },
+    "mean_term_annotations_per_row": {
+      "train": 1.0251970885304376,
+      "validation": 1.0269435722382187,
+      "test": 1.0227853625085719
+    },
+    "train_ready_pairs": 277,
+    "data_sufficiency": {
+      "status": "PASS",
+      "minimum_train_rows": 430880,
+      "minimum_train_ready_pairs": 64,
+      "train_ready_pair": {
+        "minimum_train_rows": 50,
+        "minimum_train_documents": 30,
+        "minimum_validation_documents": 5,
+        "minimum_test_documents": 5
+      }
+    },
+    "exact_shared_file_sha256": {
+      "train": "8aa5362b5b5d97a12af37afe0ea56b68ccfe24c959755cdca5564e75145291b9",
+      "validation": "eab8bf33fbe570ece9892befd2a6b317058159f286b1e6d162363d93a45bacef",
+      "test": "5a4a4443e6538cf94698cd6f076b80279f6654866704999fd929839f76879a83",
+      "pair_coverage": "be8311d1a2f5aca48bc8a868edc731e356112d90cff740cb2c88f641e18834ca"
+    },
+    "zero_overlap_checks": {
+      "document_overlap_count": 0,
+      "fixed_evaluation_overlap_count": 0,
+      "mining_document_overlap_count": 0,
+      "mining_source_overlap_count": 0,
+      "exact_bilingual_duplicate_count": 0
+    },
+    "opus_xml_bare_ampersand_repairs": {
+      "source_documents": 2,
+      "target_documents": 2
+    },
+    "model_manifests": {
+      "qwen3-30b-a3b": {
+        "manifest": {
+          "path": "results/contextual-dora-failure-mined-v5-joint/data/qwen3-30b-a3b/manifest.json",
+          "sha256": "480f0189036a8f3954eabf204cbf143d75d365a5fc3c3f785c899112b2dcf3cc"
+        },
+        "preflight": {
+          "path": "results/contextual-dora-failure-mined-v5-joint/data/qwen3-30b-a3b/preflight.json",
+          "sha256": "299b80b5913bcedf21c261c1506ad7507de46a4d83e2e7a381045eabb208b6a4",
+          "passed": true
+        }
+      },
+      "gemma4-31b": {
+        "manifest": {
+          "path": "results/contextual-dora-failure-mined-v5-joint/data/gemma4-31b/manifest.json",
+          "sha256": "b398dfabcb75f609320117803e6c5e05ada83a44e10b4ee66207ec84f368d643"
+        },
+        "preflight": {
+          "path": "results/contextual-dora-failure-mined-v5-joint/data/gemma4-31b/preflight.json",
+          "sha256": "ea8f769f744d1bb824da4124ed02e64f0cee7c4b53b1ba02dca26c59eaccf595",
+          "passed": true
+        }
+      }
+    }
+  },
+  "shared_candidate_tiers": {
+    "manifest": {
+      "path": "results/contextual-dora-failure-mined-v5-joint/joint-candidate-manifest.json",
+      "sha256": "bd4818128ab6df20e13e2e4f3c3852cd87dc2c338b244eabe196ff0fcd6fda13"
+    },
+    "shared_surface_order": true,
+    "counts": {
+      "64": 64,
+      "128": 128,
+      "256": 256,
+      "512": 512
+    },
+    "surface_order_sha256": {
+      "64": "3a626d369ef28e3ce9aa633d58a7c111c6034e793cbfd7a64ba2771ed07cf624",
+      "128": "ef0ad98b3d02475b6686bd174c6ce62bbcff5177202310432365ac91081a97ac",
+      "256": "2a7e02bedbdf667014db86b2904a9a2561c8a2f5a9d327cb0848de1ee2a43661",
+      "512": "ed3c110d7ca76e0df5b818c2d4ed47b768a4e35833ba7192da12e6231c010445"
+    },
+    "raw_inventory_and_eligible_counts": {
+      "qwen3-30b-a3b": {
+        "inventory": 1070,
+        "eligible": 542
+      },
+      "gemma4-31b": {
+        "inventory": 1058,
+        "eligible": 532
+      }
+    },
+    "training_tier": 256,
+    "training_tier_minimum_train_documents": 26,
+    "training_tier_minimum_validation_documents": 5,
+    "model_tier_files": {
+      "qwen3-30b-a3b": {
+        "path": "results/contextual-dora-failure-mined-v5-joint/candidates/qwen3-30b-a3b/tier-256.jsonl",
+        "sha256": "a87bb0df370f369878d75e85d71bcef383881e99f3c0eca8f3df1389df046091"
+      },
+      "gemma4-31b": {
+        "path": "results/contextual-dora-failure-mined-v5-joint/candidates/gemma4-31b/tier-256.jsonl",
+        "sha256": "648bb97843cdcb4c2380a659bd73218e56d0c42ea397e8c8f67a763daa837ec7"
+      }
+    }
+  },
+  "shared_sft": {
+    "identical_rows": true,
+    "path_template": "results/contextual-dora-failure-mined-v5-joint/sft/{model_key}/tier-256.jsonl",
+    "sha256": "0d92a9ff05ab735f1502574a534380ec0a8f1966dbf4482c3b63e6b004c04471",
+    "rows": 435380,
+    "splits": {
+      "train": 430880,
+      "validation": 4500
+    },
+    "stages": {
+      "contextual": 302774,
+      "general_replay": 128106,
+      "validation": 4500
+    },
+    "tier_size": 256,
+    "semantic_pairs_in_stage1": 340,
+    "minimum_train_contexts_per_semantic_pair": 12,
+    "minimum_train_contexts_per_token": 20,
+    "pilot_prefix": {
+      "rows": 8000,
+      "required_min_contexts_per_token": 20,
+      "observed_min_contexts_per_token": 20,
+      "observed_max_contexts_per_token": 733,
+      "required_min_contexts_per_semantic_pair": 5,
+      "semantic_pairs": 340,
+      "observed_min_contexts_per_semantic_pair": 5,
+      "observed_max_contexts_per_semantic_pair": 1052
+    },
+    "evaluation_rows_identical": true,
+    "evaluation_study_sha256": {
+      "validation": {
+        "english-to-russian.jsonl": "03252755c645b08438f7e042be411eaebc9db5637cdad287a059d934ad82fabc",
+        "english-to-simplified-chinese.jsonl": "cd8cbbef3403e5af6c801bac6ddb07500d6c5439b1bbbc4dbdb3c2a301549b51",
+        "english-to-spanish.jsonl": "f4a333ad8acafa0306ccc2930b62b7de328b8b22a02496b1ac3eb50c55d25138",
+        "simplified-chinese-to-english.jsonl": "ba14050321908ae4ea031b89085aba4b6ff2af6206de5e82b4aed6a21b12a3a6"
+      },
+      "heldout": {
+        "english-to-russian.jsonl": "19bcbc73d7441b67d9ee48385104600b3306100434b0c0f0bfedf54b8e5ef743",
+        "english-to-simplified-chinese.jsonl": "9c6ab8222b44789dbfab79d598cb8f9c408f7e96f9f7d1333771132ee8969079",
+        "english-to-spanish.jsonl": "512a72310754a6e0921a60b547efab5c82cc9e9fc47fc10446f9ac15e349e5db",
+        "simplified-chinese-to-english.jsonl": "241bfa63a82b8c0a5edb4c9bf32f7f7945f6431f7996d59f14aa9daf8639b2da"
+      }
+    },
+    "model_manifests": {
+      "qwen3-30b-a3b": {
+        "path": "results/contextual-dora-failure-mined-v5-joint/sft/qwen3-30b-a3b/tier-256.manifest.json",
+        "sha256": "81318c9116d21ce396fb6aef19ab14d93cf9ea54d47c299cc54cd25b8dfcce31"
+      },
+      "gemma4-31b": {
+        "path": "results/contextual-dora-failure-mined-v5-joint/sft/gemma4-31b/tier-256.manifest.json",
+        "sha256": "dbfe73b49ee11595e7e346c8d472149a10d8b2212c6305ddde60e9f4bc24749c"
+      }
+    }
+  },
+  "cpu_tokenizer_preflight": {
+    "qwen3-30b-a3b": {
+      "path": "results/contextual-dora-failure-mined-v5-joint/sft/qwen3-30b-a3b/tier-256.tokenization.json",
+      "sha256": "804cd6d1b71cfd8c9c9a35cd60f44caf296bbe9f83de2dfae3483d34066d2b8f",
+      "passed": true,
+      "tokenizer_round_trip": true,
+      "new_token_count": 256,
+      "new_tokens_observed_in_stage1": 256,
+      "selected": {
+        "contextual": 8000,
+        "general_replay": 2000,
+        "validation": 512
+      },
+      "lengths": {
+        "contextual": {
+          "min": 42,
+          "median": 138.0,
+          "mean": 155.686625,
+          "max": 1761
+        },
+        "general_replay": {
+          "min": 49,
+          "median": 118.0,
+          "mean": 131.971,
+          "max": 612
+        },
+        "validation": {
+          "min": 45,
+          "median": 142.5,
+          "mean": 157.287109375,
+          "max": 628
+        }
+      },
+      "stage1_context_coverage": {
+        "required_min_per_token": 20,
+        "observed": {
+          "min": 20,
+          "median": 20.0,
+          "mean": 31.9296875,
+          "max": 733
+        }
+      }
+    },
+    "gemma4-31b": {
+      "path": "results/contextual-dora-failure-mined-v5-joint/sft/gemma4-31b/tier-256.tokenization.json",
+      "sha256": "745303f5e7edc8332c711aacbb0d157d36fd7292ee464edb48b17be4232d39f8",
+      "passed": true,
+      "tokenizer_round_trip": true,
+      "new_token_count": 256,
+      "new_tokens_observed_in_stage1": 256,
+      "selected": {
+        "contextual": 8000,
+        "general_replay": 2000,
+        "validation": 512
+      },
+      "lengths": {
+        "contextual": {
+          "min": 39,
+          "median": 127.0,
+          "mean": 143.2995,
+          "max": 1733
+        },
+        "general_replay": {
+          "min": 45,
+          "median": 109.0,
+          "mean": 121.8605,
+          "max": 531
+        },
+        "validation": {
+          "min": 42,
+          "median": 132.0,
+          "mean": 144.845703125,
+          "max": 595
+        }
+      },
+      "stage1_context_coverage": {
+        "required_min_per_token": 20,
+        "observed": {
+          "min": 20,
+          "median": 20.0,
+          "mean": 31.9296875,
+          "max": 733
+        }
+      }
+    }
+  },
+  "gate": {
+    "status": "PASS",
+    "next_action": "commit and push this result, then submit the two declared GPU jobs only on approved Slurm-assigned devices",
+    "heldout_and_fixed_test_opened": false
+  }
+}

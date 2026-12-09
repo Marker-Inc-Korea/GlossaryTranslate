@@ -144,9 +144,15 @@ joint-omission ranking freezes the strongest 340. Frequency and tokenizer saving
 not define semantic difficulty. The v5 expansion is declared to produce byte-identical
 train, validation, and test rows for both models, followed by one identically ordered
 256-surface tokenizer tier with model-specific old-subtoken initialization IDs. CPU
-data expansion and input preparation must pass before any v5 GPU submission. See
+data expansion and input preparation now pass: both model paths contain the same
+641,463 train, 76,753 validation, and 64,164 test rows; 277 of the 340 pairs meet the
+strong train-ready gate. The full shared SFT has 302,774 contextual, 128,106 replay,
+and 4,500 validation rows. Its 8,000-row pilot prefix covers every semantic pair at
+least five times and every one of the shared 256 token surfaces at least twenty times;
+both tokenizer round-trip checks pass. No v5 GPU training or held-out evaluation has
+yet been submitted. See
 `experiments/contextual_dora/failure_mined_joint_selection_result_v5.json` and
-`experiments/contextual_dora/failure_mined_contextual_pilot_plan_v5.json`.
+`experiments/contextual_dora/failure_mined_input_preparation_result_v5.json`.
 
 ## Public data and licenses
 
@@ -188,8 +194,8 @@ data expansion and input preparation must pass before any v5 GPU submission. See
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Complete the declared shared-340-pair v5 CPU expansion and input gates, then run
-   Qwen and Gemma in parallel through Slurm on approved GPUs without opening
+6. Run the CPU-validated shared-340-pair v5 Qwen and Gemma jobs in parallel through
+   Slurm on approved GPUs without opening
    held-out/fixed tests before each validation gate passes.
 
 ## Starting a new OMX session
