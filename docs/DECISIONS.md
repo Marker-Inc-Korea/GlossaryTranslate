@@ -658,6 +658,10 @@ the shared v6 data is prepared, train Gemma4 first while retaining Qwen4 as the
 follow-up on the same SFT rows. Physical GPU 0 is no longer prohibited; all CUDA work
 still requires scheduler allocation and runtime device-count/memory checks.
 
+**Superseded:** The adaptation-order portion of this paragraph was superseded by
+Decision 28 on 2026-12-11. The audit, mining, hardware, and structural constraints
+remain unchanged.
+
 **Quality checks:** Remove performance-threshold stop gates. Always record paired
 `base`, `expanded_init`, and `contextual_trained` results under `no_term` and `proper`.
 Keep only the one-time structural checks that detect an invalid experiment: split and
@@ -696,9 +700,35 @@ and matches the reference-method 50,000 + 10,000 starting scale; the complete fr
 SFT remains 302,774 + 128,106 rows for later scaling. Run Gemma first because its
 one-GPU allocation can start independently. Prepare Qwen4 with the same SFT hash and
 cap, but do not submit its two-GPU adaptation until the Gemma result is inspected.
+This original scheduling instruction is superseded by Decision 28; it remains here
+only to preserve the sequence of decisions.
 Do not use a performance threshold to suppress held-out or fixed paired evaluation.
 The prepared entry points are
 `experiments/slurm/run_failure_context_expansion_v6.sbatch`,
 `experiments/slurm/run_failure_input_preparation_v6.sbatch`,
 `experiments/slurm/run_contextual_dora_v6_gemma.sbatch`, and
 `experiments/slurm/run_contextual_dora_v6_qwen4.sbatch`.
+
+## 28. Prepare all v6 data automatically, then run Qwen4 first
+
+**Date:** 2026-12-11
+
+**Decision:** Reverse the future v6 adaptation order but stop at the data boundary.
+Complete deterministic mining for both Gemma4 and Qwen4, shared selection, context
+expansion, and input preparation automatically. Report the complete data evidence
+before submitting any adaptation. When training resumes, run the pinned Qwen4 model
+first on 50,000 contextual + 10,000 replay rows and retain Gemma4 as the
+byte-identical follow-up.
+
+**Reason:** Both base outputs are required for the unchanged joint 4-of-10 semantic
+rule, while the user prioritizes the Qwen4 adaptation result and expects its sparse
+MoE compute to be faster once two RTX PRO 6000 GPUs are available. The speed claim is
+a scheduling hypothesis, not a measured Qwen4 runtime or performance result.
+
+**Execution:** Keep the already-running Gemma base/no-term mining. Its order is a
+per-user GPU-quota constraint and does not determine adaptation order. Cancel the
+pending Gemma-first adaptation without interrupting mining or data preparation, and
+do not pre-submit Qwen4. Successful mining, 500-pair selection, expansion, and input
+preparation proceed automatically and then pause for reporting. A shortfall below
+the declared 500 pairs or any structural failure stops the data chain. All existing
+data, model revisions, structural checks, and Slurm-only GPU rules remain unchanged.

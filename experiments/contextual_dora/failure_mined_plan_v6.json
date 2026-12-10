@@ -74,8 +74,8 @@
       "Qwen4 and Gemma4 deterministic base no-term mining",
       "shared 500-pair selection",
       "shared document-disjoint context extraction and tokenizer-specific candidate analysis",
-      "Gemma4 contextual embedding plus DoRA training first",
-      "Qwen4 follow-up training on byte-identical SFT rows"
+      "Qwen4 contextual embedding plus DoRA training first",
+      "Gemma4 follow-up training on byte-identical SFT rows"
     ],
     "context_sources_after_selection": [
       "United Nations Parallel Corpus v1.0 six-way",
@@ -90,8 +90,8 @@
     "tier_fallback_policy": "Use the largest complete shared 64/128/256/512 surface tier supported by repeated train and validation documents; never add an unselected semantic pair to fill a tier.",
     "metric_gate_policy": "Record all base, expanded_init, and contextual_trained comparisons but do not stop training or evaluation on a quality metric threshold.",
     "first_training_run": {
-      "model": "gemma4-31b",
-      "reason": "one-GPU allocation can start independently while Qwen4 keeps its required two-GPU follow-up path",
+      "model": "qwen4-35b-a3b",
+      "reason": "user-prioritized Qwen4 as the first adaptation on 2026-12-11; its MoE compute may finish the shared 60,000-row run sooner despite requiring two GPUs",
       "stage1_contextual_examples": 50000,
       "stage2_general_replay_examples": 10000,
       "validation_loss_examples": 512,
@@ -99,8 +99,8 @@
       "minimum_contexts_per_token_in_stage1_prefix": 20,
       "minimum_contexts_per_semantic_pair_in_stage1_prefix": 20,
       "scale_rationale": "six times the 10,000-row v5 adaptation and the 50,000 plus 10,000 reference-method starting scale, while the complete 302,774 plus 128,106 SFT remains frozen for later scaling",
-      "measured_runtime_basis": "the completed Qwen3 v5 8,000 plus 2,000 training stage took 20,336 seconds; linear planning estimate is about 34 GPU-hours for 60,000 updates plus evaluation and model reload time",
-      "qwen4_follow_up": "prepared with byte-identical SFT rows and the same cap; submit after the first Gemma result is inspected"
+      "measured_runtime_basis": "the completed Qwen3 v5 8,000 plus 2,000 training stage took 20,336 seconds; the linear 34 GPU-hour projection for 60,000 rows is only a planning bound because no Qwen4 backward pass has completed yet",
+      "gemma4_follow_up": "prepared with byte-identical SFT rows and the same cap; submit only after the first Qwen4 result is inspected"
     }
   },
   "structural_checks": [
@@ -124,6 +124,7 @@
     "input_preparation_script": "experiments/slurm/run_failure_input_preparation_v6.sbatch",
     "gemma_training_script": "experiments/slurm/run_contextual_dora_v6_gemma.sbatch",
     "qwen4_training_script": "experiments/slurm/run_contextual_dora_v6_qwen4.sbatch",
-    "training_submission_policy": "Gemma first; Qwen4 follow-up is fully staged but is not submitted until the Gemma result is inspected."
+    "data_completion_report_policy": "Continue automatically through both model-mining jobs, shared selection, context expansion, and input preparation; then report the complete data evidence and pause before any adaptation job.",
+    "training_submission_policy": "Qwen4 is the first adaptation when work resumes, but neither Qwen4 nor Gemma4 training is submitted before the completed v6 data is reported. The existing Gemma-first pending job must be cancelled without interrupting mining or data preparation."
   }
 }

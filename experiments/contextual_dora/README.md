@@ -352,6 +352,31 @@ floor and both tokenizer round-trip checks. The compact result-only evidence is 
 `failure_mined_input_preparation_result_v5.json`. Commit that evidence before GPU
 submission; do not treat CPU input success as a translation-quality result.
 
+### Qwen4/Gemma4 shared 500-pair successor
+
+The separately named v6 pipeline re-mines base/no-term failures for pinned Qwen4 and
+Gemma4 checkpoints and selects one shared set of 500 pairs only when both models omit
+the expected target in at least four of ten fixed documents. Its 2026-12-11 execution
+amendment runs Qwen4 adaptation first on 50,000 contextual + 10,000 replay rows;
+Gemma4 remains the byte-identical follow-up after the Qwen4 result is inspected.
+
+Gemma base mining still runs before the two-GPU Qwen4 compatibility and mining jobs
+because the active user GPU quota cannot accommodate both concurrently. After both
+mining outputs exist, selection, context expansion, and input preparation continue
+through predeclared Slurm dependencies. The chain then pauses for a complete data
+report; Qwen4 training is not pre-submitted. A 500-pair shortfall or structural
+failure still stops the chain. Exact inputs and ignored output paths are declared in
+`failure_mined_plan_v6.json`. After that report is reviewed, submit the ready Qwen4
+entry point with:
+
+```bash
+sbatch --export=ALL,PROJECT_DIR="$PWD",CACHE_ROOT="$CACHE_ROOT" \
+  experiments/slurm/run_contextual_dora_v6_qwen4.sbatch
+```
+
+The launcher rechecks the completed data manifests, shared 500-pair tier, tokenizer
+preflight, split sizes, and clean tracked Git state before starting GPU training.
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any

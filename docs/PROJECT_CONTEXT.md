@@ -179,13 +179,15 @@ rank semantic difficulty. Exact hashes and job evidence are in
 The v6 post-selection path is now implemented but has not produced model results.
 It will expand the shared 500 pairs from the fixed public corpora, choose the largest
 complete shared tokenizer tier, and construct byte-identical full SFT rows for both
-models. The first Gemma adaptation is declared at 50,000 contextual + 10,000 replay
-examples rather than the v5 8,000 + 2,000 cap; Qwen4 is prepared at exactly the same
-data hash and scale as the follow-up. The measured v5 10,000-row training stage took
-20,336 seconds, so the linear planning estimate is about 34 GPU-hours for the new
-60,000-row training stage, plus model reload and paired evaluation time. This is a
-runtime estimate, not a result. Qwen4 training remains unsubmitted until the first
-Gemma result is inspected, as requested.
+models. On 2026-12-11 the requested adaptation order changed to Qwen4 first, with
+50,000 contextual + 10,000 replay examples rather than the v5 8,000 + 2,000 cap;
+Gemma4 is prepared at exactly the same data hash and scale as the follow-up. Both
+model-mining jobs must finish before joint selection. Mining, selection, context
+expansion, and input preparation continue automatically, then stop for a complete
+data report before any adaptation is submitted. The measured v5 Qwen3 10,000-row
+training stage took 20,336 seconds, so a linear planning bound is about 34 GPU-hours
+for 60,000 rows, plus model reload and paired evaluation time. This is not a Qwen4
+measurement or a performance result.
 
 ## Public data and licenses
 
@@ -230,8 +232,8 @@ Gemma result is inspected, as requested.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
 6. Complete Qwen4 compatibility and both v6 base-mining jobs, freeze the shared 500
-   pairs at the unchanged 4-of-10 rule, prepare the shared contexts/SFT, and run the
-   declared Gemma-first adaptation before deciding when to submit Qwen4 training.
+   pairs at the unchanged 4-of-10 rule, prepare the shared contexts/SFT, and report
+   the complete data before submitting the declared Qwen4-first adaptation.
 
 ## Starting a new OMX session
 
