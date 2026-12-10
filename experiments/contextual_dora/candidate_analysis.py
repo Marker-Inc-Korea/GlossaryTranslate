@@ -110,6 +110,12 @@ def _legacy_inventory(path: Path) -> dict[str, tuple[int, ...]]:
     return inventory
 
 
+def _encoding_ids(encoded: Any) -> list[int]:
+    """Normalize tokenizers.Encoding and HF tokenizer list outputs."""
+    values = encoded.ids if hasattr(encoded, "ids") else encoded
+    return [int(value) for value in values]
+
+
 def _tokenized_inventory(
     rows: Iterable[Mapping[str, Any]],
     *,
@@ -147,7 +153,7 @@ def _tokenized_inventory(
     inventory = {}
     for token in sorted(_glossary_strings(rows)):
         encoded = tokenizer.encode(token, add_special_tokens=False)
-        old_ids = encoded if trust_remote_code else encoded.ids
+        old_ids = _encoding_ids(encoded)
         if token not in vocabulary and len(old_ids) > 1:
             inventory[token] = tuple(int(value) for value in old_ids)
     return inventory

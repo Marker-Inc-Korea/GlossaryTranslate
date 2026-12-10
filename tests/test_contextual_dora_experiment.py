@@ -29,6 +29,7 @@ from experiments.contextual_dora.build_joint_expansion_plan import (
 from experiments.contextual_dora.build_scaled_sft import build_scaled_sft
 from experiments.contextual_dora.build_sft import build_sft_rows
 from experiments.contextual_dora.candidate_analysis import (
+    _encoding_ids,
     _glossary_strings,
     _tier_document_floors,
     _validation_support_rows,
@@ -97,6 +98,7 @@ from experiments.contextual_dora.select_joint_failures import (
     MODEL_KEYS,
     select_joint_failures,
 )
+from experiments.contextual_dora.select_training_tier import select_training_tier
 from experiments.contextual_dora.train import (
     masked_sft_example,
     text_only_forward_inputs,
@@ -404,6 +406,81 @@ def test_joint_expansion_plan_uses_one_exact_selection_for_both_models(
     assert specs[MODEL_KEYS[0]]["pairs"] == 340
     assert plan["selection"]["shared_across_models"] is True
     assert plan["output_identity_gate"]["exact_same_train_validation_test_rows"]
+
+
+def test_joint_expansion_plan_supports_qwen4_shared_500_and_mining_overrides(
+    tmp_path: Path,
+) -> None:
+    model_keys = ("qwen4-35b-a3b", "gemma4-31b")
+    selected = tmp_path / "selected.jsonl"
+    rows = []
+    for rank in range(1, 501):
+        row = _joint_failure_row(rank, 4)
+        row.update(
+            {
+                "model_failed_documents": {key: 4 for key in model_keys},
+                "joint_rank": rank,
+                "selected": True,
+            }
+        )
+        rows.append(row)
+    selected.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+    )
+    manifest = tmp_path / "selection.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "difficulty_uses_frequency_or_token_saving": False,
+                "models": list(model_keys),
+                "documents_per_pair_per_model": 10,
+                "minimum_failed_documents_per_model": 4,
+                "ranking": ["joint omission rank"],
+                "counts": {"selected_pairs": 500},
+                "output": {"sha256": sha256_file(selected)},
+            }
+        ),
+        encoding="utf-8",
+    )
+    template = tmp_path / "template.json"
+    template.write_text(
+        json.dumps(
+            {
+                "inputs": {"selected_pairs": {}},
+                "quality_filters": {},
+                "split": {},
+                "data_sufficiency_gate": {},
+                "stop_conditions": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    mining_documents = tmp_path / "documents.txt"
+    mining_documents.write_text("doc-a\ndoc-b\n", encoding="utf-8")
+    mining_rows = tmp_path / "mining.jsonl"
+    mining_rows.write_text(
+        '{"source":"alpha"}\n{"source":"alpha"}\n{"source":"beta"}\n',
+        encoding="utf-8",
+    )
+
+    plan = build_joint_expansion_plan(
+        source_template_path=template,
+        selection_path=selected,
+        selection_manifest_path=manifest,
+        output_root="results/v6/data",
+        model_keys=model_keys,
+        expected_pairs=500,
+        minimum_failed_documents=4,
+        selection_source="joint_base_failure_mining_v6",
+        mining_documents_path=mining_documents,
+        mining_rows_path=mining_rows,
+    )
+
+    assert plan["selection"]["pairs"] == 500
+    assert plan["output_identity_gate"]["models"] == list(model_keys)
+    assert plan["inputs"]["mining_documents"]["count"] == 2
+    assert plan["inputs"]["mining_rows"]["rows"] == 3
+    assert plan["inputs"]["mining_rows"]["unique_source_fingerprints"] == 2
 
 
 def _candidate_row(token: str, *, score: float, old_ids: list[int]) -> dict:
@@ -2232,6 +2309,53 @@ def test_model_matrix_pins_qwen4_and_gemma4_revisions() -> None:
     assert qwen["tokenizer_subfolder"] == "tokenizer-compat"
     assert gemma["model_id"] == "google/gemma-4-31B-it"
     assert len(qwen["revision"]) == len(gemma["revision"]) == 40
+
+
+def test_candidate_encoding_ids_accepts_hf_lists_and_tokenizers_encodings() -> None:
+    class FakeEncoding:
+        ids = [3, 4]
+
+    assert _encoding_ids([1, 2]) == [1, 2]
+    assert _encoding_ids(FakeEncoding()) == [3, 4]
+
+
+def test_training_tier_uses_largest_complete_shared_tier(tmp_path: Path) -> None:
+    model_keys = ("qwen4-35b-a3b", "gemma4-31b")
+    model_outputs = {}
+    shared_counts = {}
+    for model_key in model_keys:
+        tiers = {}
+        for size in (64, 128, 256, 512):
+            count = size if size <= 256 else 300
+            path = tmp_path / f"{model_key}-{size}.jsonl"
+            path.write_text("{}\n" * count, encoding="utf-8")
+            tiers[str(size)] = {
+                "count": count,
+                "complete": count == size,
+                "path": str(path),
+                "sha256": sha256_file(path),
+                "minimum_train_documents": 20,
+                "minimum_validation_documents": 5,
+            }
+            shared_counts[str(size)] = count
+        model_outputs[model_key] = {"tiers": tiers}
+    manifest = tmp_path / "joint.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "models": list(model_keys),
+                "shared_surface_order": True,
+                "shared_surface_counts": shared_counts,
+                "model_outputs": model_outputs,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    selected = select_training_tier(manifest, model_keys=model_keys)
+
+    assert selected["selected_tier_size"] == 256
+    assert set(selected["tiers"]) == set(model_keys)
 
 
 def test_effective_vocab_size_includes_custom_tokenizer_added_ids() -> None:

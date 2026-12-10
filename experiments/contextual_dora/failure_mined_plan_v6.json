@@ -32,7 +32,12 @@
         "license": "CC BY IGO 3.0 for the selected English, Spanish, Russian, and Chinese content"
       }
     ],
-    "directions": ["en-es", "en-ru", "en-zh", "zh-en"],
+    "directions": [
+      "en-es",
+      "en-ru",
+      "en-zh",
+      "zh-en"
+    ],
     "exact_merged_directional_pairs": 173524,
     "cross_source_duplicate_pairs": 895,
     "candidate_hygiene": "preferred labels, unambiguous source mapping per termbase, source length at most 80 characters, target length at most 120 characters",
@@ -83,7 +88,20 @@
     "validation_rows": 4500,
     "training_tier_target": 512,
     "tier_fallback_policy": "Use the largest complete shared 64/128/256/512 surface tier supported by repeated train and validation documents; never add an unselected semantic pair to fill a tier.",
-    "metric_gate_policy": "Record all base, expanded_init, and contextual_trained comparisons but do not stop training or evaluation on a quality metric threshold."
+    "metric_gate_policy": "Record all base, expanded_init, and contextual_trained comparisons but do not stop training or evaluation on a quality metric threshold.",
+    "first_training_run": {
+      "model": "gemma4-31b",
+      "reason": "one-GPU allocation can start independently while Qwen4 keeps its required two-GPU follow-up path",
+      "stage1_contextual_examples": 50000,
+      "stage2_general_replay_examples": 10000,
+      "validation_loss_examples": 512,
+      "epochs": 1,
+      "minimum_contexts_per_token_in_stage1_prefix": 20,
+      "minimum_contexts_per_semantic_pair_in_stage1_prefix": 20,
+      "scale_rationale": "six times the 10,000-row v5 adaptation and the 50,000 plus 10,000 reference-method starting scale, while the complete 302,774 plus 128,106 SFT remains frozen for later scaling",
+      "measured_runtime_basis": "the completed Qwen3 v5 8,000 plus 2,000 training stage took 20,336 seconds; linear planning estimate is about 34 GPU-hours for 60,000 updates plus evaluation and model reload time",
+      "qwen4_follow_up": "prepared with byte-identical SFT rows and the same cap; submit after the first Gemma result is inspected"
+    }
   },
   "structural_checks": [
     "train, validation, test, mining, and fixed-evaluation overlap is zero",
@@ -101,6 +119,11 @@
     "ignored_audit_root": "results/contextual-dora-term-scale-audit-v6",
     "ignored_run_root": "results/contextual-dora-failure-mined-v6",
     "commit_before_gpu_submission": true,
-    "external_hosted_llm_api": false
+    "external_hosted_llm_api": false,
+    "context_expansion_script": "experiments/slurm/run_failure_context_expansion_v6.sbatch",
+    "input_preparation_script": "experiments/slurm/run_failure_input_preparation_v6.sbatch",
+    "gemma_training_script": "experiments/slurm/run_contextual_dora_v6_gemma.sbatch",
+    "qwen4_training_script": "experiments/slurm/run_contextual_dora_v6_qwen4.sbatch",
+    "training_submission_policy": "Gemma first; Qwen4 follow-up is fully staged but is not submitted until the Gemma result is inspected."
   }
 }

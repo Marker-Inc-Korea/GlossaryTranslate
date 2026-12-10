@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+MODEL_KEY="${1:?Pass qwen4-35b-a3b or gemma4-31b}"
+: "${PROJECT_DIR:?Set PROJECT_DIR to the committed repository root}"
+: "${CACHE_ROOT:?Set CACHE_ROOT to the shared Hugging Face cache root}"
+
+case "$MODEL_KEY" in
+  qwen4-35b-a3b) EXPECTED_GPUS=2 ;;
+  gemma4-31b) EXPECTED_GPUS=1 ;;
+  *) echo "Unsupported v6 model key: $MODEL_KEY" >&2; exit 2 ;;
+esac
+
+PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
+MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
+PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_plan_v6.json"
+FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"
+ROOT="$PROJECT_DIR/results/contextual-dora-failure-mined-v6"
+TIER_SELECTION="$ROOT/training-tier.json"
+TIER_SIZE="$($PYTHON - "$TIER_SELECTION" <<'PY'
+import json
+import sys
+from pathlib import Path
+print(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["selected_tier_size"])
+PY
+)"
+TIER="$ROOT/candidates/$MODEL_KEY/tier-$TIER_SIZE.jsonl"
+SFT_DIR="$ROOT/sft/$MODEL_KEY"
+SFT="$SFT_DIR/tier-$TIER_SIZE.jsonl"
+SFT_MANIFEST="$SFT_DIR/tier-$TIER_SIZE.manifest.json"
+TOKENIZATION_PREFLIGHT="$SFT_DIR/tier-$TIER_SIZE.tokenization.json"
+VALIDATION_CONFIG="$SFT_DIR/validation/studies.json"
+HELDOUT_CONFIG="$SFT_DIR/heldout/studies.json"
+DATA_MANIFEST="$ROOT/data/$MODEL_KEY/manifest.json"
+DATA_PREFLIGHT="$ROOT/data/$MODEL_KEY/preflight.json"
+RUN_TAG="${RUN_TAG:-contextual-dora-v6-tier${TIER_SIZE}-50k-10k-$SLURM_JOB_ID}"
+RUN_DIR="$ROOT/runs/$MODEL_KEY/$RUN_TAG"
+
+if [[ -z "${SLURM_JOB_ID:-}" || -z "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+  echo "The v6 training run requires a Slurm GPU allocation" >&2
+  exit 2
+fi
+if ! git -C "$PROJECT_DIR" diff --quiet || ! git -C "$PROJECT_DIR" diff --cached --quiet; then
+  echo "Tracked Git changes must be committed before training" >&2
+  exit 2
+fi
+for path in "$MODEL_CONFIG" "$PLAN" "$FIXED_TEST_CONFIG" "$TIER_SELECTION" \
+  "$TIER" "$SFT" "$SFT_MANIFEST" "$TOKENIZATION_PREFLIGHT" \
+  "$VALIDATION_CONFIG" "$HELDOUT_CONFIG" "$DATA_MANIFEST" "$DATA_PREFLIGHT"; do
+  test -s "$path" || { echo "Missing declared v6 training input: $path" >&2; exit 2; }
+done
+test ! -e "$RUN_DIR" || { echo "Refusing to overwrite v6 run: $RUN_DIR" >&2; exit 2; }
+
+"$PYTHON" -m experiments.contextual_dora.check_failure_inputs \
+  --data-manifest "$DATA_MANIFEST" \
+  --data-preflight "$DATA_PREFLIGHT" \
+  --tier "$TIER" \
+  --sft "$SFT" \
+  --sft-manifest "$SFT_MANIFEST" \
+  --tokenization-preflight "$TOKENIZATION_PREFLIGHT" \
+  --validation-config "$VALIDATION_CONFIG" \
+  --heldout-config "$HELDOUT_CONFIG" \
+  --expected-tier-size "$TIER_SIZE" \
+  --expected-stage1-rows 302774 \
+  --expected-stage2-rows 128106 \
+  --expected-validation-rows 4500 \
+  --expected-pilot-stage1-rows 50000 \
+  --expected-min-stage1-contexts-per-token 20 \
+  --expected-semantic-pairs 500 \
+  --expected-min-pilot-contexts-per-pair 20
+
+export HF_HOME="$CACHE_ROOT"
+export HUGGINGFACE_HUB_CACHE="$CACHE_ROOT/hub"
+export HF_TOKEN_PATH="${TMPDIR:-/tmp}/$USER/glossaryrag-hf-token-$SLURM_JOB_ID"
+export HF_HUB_DISABLE_IMPLICIT_TOKEN=1
+export PYTHONPATH="$PROJECT_DIR/src:$PROJECT_DIR"
+export PYTORCH_ALLOC_CONF=expandable_segments:True
+export TOKENIZERS_PARALLELISM=false
+mkdir -p "$RUN_DIR" "$PROJECT_DIR/logs"
+cd "$PROJECT_DIR"
+
+"$PYTHON" - "$EXPECTED_GPUS" <<'PY'
+import sys
+import torch
+
+expected = int(sys.argv[1])
+if torch.cuda.device_count() != expected:
+    raise SystemExit(f"expected {expected} Slurm GPU(s), found {torch.cuda.device_count()}")
+for index in range(expected):
+    properties = torch.cuda.get_device_properties(index)
+    free_bytes, total_bytes = torch.cuda.mem_get_info(index)
+    free_gib = free_bytes / 1024**3
+    total_gib = total_bytes / 1024**3
+    print("SLURM_GPU", index, properties.name, properties.uuid, free_gib, flush=True)
+    if total_gib < 90 or free_gib < 88:
+        raise SystemExit("insufficient memory on a Slurm-assigned RTX PRO 6000 GPU")
+PY
+
+"$PYTHON" experiments/contextual_dora/train.py \
+  --model-config "$MODEL_CONFIG" \
+  --model-key "$MODEL_KEY" \
+  --tier "$TIER" \
+  --sft "$SFT" \
+  --sft-manifest "$SFT_MANIFEST" \
+  --output "$RUN_DIR/training" \
+  --cache-dir "$HUGGINGFACE_HUB_CACHE" \
+  --epochs 1 \
+  --two-stage \
+  --max-stage1-examples 50000 \
+  --max-stage2-examples 10000 \
+  --max-validation-examples 512 \
+  --min-stage1-contexts-per-token 20 \
+  --max-length 2048 \
+  --gradient-accumulation 16 \
+  --dora-rank 16 \
+  --dora-alpha 32 \
+  --dora-dropout 0.05 \
+  --dora-learning-rate 0.00006 \
+  --embedding-learning-rate 0.00003
+
+for suite in validation heldout fixed-test; do
+  case "$suite" in
+    validation) study_config="$VALIDATION_CONFIG" ;;
+    heldout) study_config="$HELDOUT_CONFIG" ;;
+    fixed-test) study_config="$FIXED_TEST_CONFIG" ;;
+  esac
+  for variant in base expanded_init contextual_trained; do
+    training_args=()
+    if [[ "$variant" == "contextual_trained" ]]; then
+      training_args=(--training-output "$RUN_DIR/training")
+    fi
+    "$PYTHON" experiments/contextual_dora/evaluate.py \
+      --model-config "$MODEL_CONFIG" \
+      --model-key "$MODEL_KEY" \
+      --study-config "$study_config" \
+      --tier "$TIER" \
+      "${training_args[@]}" \
+      --output "$RUN_DIR/$suite-evaluation" \
+      --variant "$variant" \
+      --cache-dir "$HUGGINGFACE_HUB_CACHE" \
+      --limit-key pilot_limit
+  done
+  "$PYTHON" experiments/contextual_dora/summarize.py \
+    --results "$RUN_DIR/$suite-evaluation" \
+    --output "$RUN_DIR/$suite-evaluation/summary.json"
+done
+
+echo "CONTEXTUAL_DORA_V6_COMPLETE MODEL_KEY=$MODEL_KEY TIER=$TIER_SIZE"

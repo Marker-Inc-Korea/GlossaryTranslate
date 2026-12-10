@@ -176,6 +176,17 @@ to reach 500 pairs. This floor controls evidence volume only and does not classi
 rank semantic difficulty. Exact hashes and job evidence are in
 `experiments/contextual_dora/failure_mining_input_v6.json`.
 
+The v6 post-selection path is now implemented but has not produced model results.
+It will expand the shared 500 pairs from the fixed public corpora, choose the largest
+complete shared tokenizer tier, and construct byte-identical full SFT rows for both
+models. The first Gemma adaptation is declared at 50,000 contextual + 10,000 replay
+examples rather than the v5 8,000 + 2,000 cap; Qwen4 is prepared at exactly the same
+data hash and scale as the follow-up. The measured v5 10,000-row training stage took
+20,336 seconds, so the linear planning estimate is about 34 GPU-hours for the new
+60,000-row training stage, plus model reload and paired evaluation time. This is a
+runtime estimate, not a result. Qwen4 training remains unsubmitted until the first
+Gemma result is inspected, as requested.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
@@ -218,8 +229,9 @@ rank semantic difficulty. Exact hashes and job evidence are in
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Complete the declared v6 combined-term corpus audit and Qwen4 compatibility run,
-   then mine the shared Qwen4/Gemma4 500-pair data before any new adaptation training.
+6. Complete Qwen4 compatibility and both v6 base-mining jobs, freeze the shared 500
+   pairs at the unchanged 4-of-10 rule, prepare the shared contexts/SFT, and run the
+   declared Gemma-first adaptation before deciding when to submit Qwen4 training.
 
 ## Starting a new OMX session
 

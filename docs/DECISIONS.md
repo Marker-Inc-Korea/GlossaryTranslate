@@ -683,3 +683,22 @@ The declaration and first entry points are
 `experiments/contextual_dora/failure_mined_plan_v6.json`,
 `experiments/slurm/run_term_data_preparation_v6.sbatch`, and
 `experiments/slurm/run_qwen4_compatibility_v6.sbatch`.
+
+**Prepared adaptation path:** After shared selection succeeds, generate a runtime
+expansion plan from the fixed v4 public-source template while replacing both the
+selected-pair and mining-exclusion inputs with v6 artifacts. Extract one
+byte-identical data set for Qwen4 and Gemma4, then choose the largest complete shared
+64/128/256/512 token-surface tier. Keep model-specific old-subtoken IDs only for mean
+embedding initialization. The first actual adaptation uses 50,000 contextual rows
+and 10,000 general-replay rows, with at least twenty prefix contexts per selected
+semantic pair and per added surface. This is six times the 10,000-row v5 adaptation
+and matches the reference-method 50,000 + 10,000 starting scale; the complete frozen
+SFT remains 302,774 + 128,106 rows for later scaling. Run Gemma first because its
+one-GPU allocation can start independently. Prepare Qwen4 with the same SFT hash and
+cap, but do not submit its two-GPU adaptation until the Gemma result is inspected.
+Do not use a performance threshold to suppress held-out or fixed paired evaluation.
+The prepared entry points are
+`experiments/slurm/run_failure_context_expansion_v6.sbatch`,
+`experiments/slurm/run_failure_input_preparation_v6.sbatch`,
+`experiments/slurm/run_contextual_dora_v6_gemma.sbatch`, and
+`experiments/slurm/run_contextual_dora_v6_qwen4.sbatch`.
