@@ -16,9 +16,13 @@ from experiments.contextual_dora.modeling import (
     load_model_and_tokenizer,
     load_model_spec,
     require_slurm_cuda,
+    tokenizer_effective_vocab_size,
     verify_mean_embeddings,
 )
-from experiments.contextual_dora.predict_base_failures import eos_token_ids
+from experiments.contextual_dora.predict_base_failures import (
+    encoded_chat_batch,
+    eos_token_ids,
+)
 from experiments.tokenizer_embedding.common import load_studies, slugify
 from glossaryrag.io import append_jsonl, read_jsonl
 from glossaryrag.metrics import term_success
@@ -68,14 +72,6 @@ def generation_eos_token_ids(model: Any, tokenizer: Any) -> list[int]:
     return eos_token_ids(configured)
 
 
-def _apply_chat_template(tokenizer: Any, messages: list[dict[str, str]]) -> str:
-    kwargs = {"tokenize": False, "add_generation_prompt": True}
-    try:
-        return tokenizer.apply_chat_template(messages, **kwargs, enable_thinking=False)
-    except TypeError:
-        return tokenizer.apply_chat_template(messages, **kwargs)
-
-
 def _prepare_variant(
     args: argparse.Namespace,
     spec: dict[str, Any],
@@ -92,8 +88,17 @@ def _prepare_variant(
     if args.variant == "base":
         return model, tokenizer, None
 
-    plan = expand_tokenizer(tokenizer, args.tier, tokenizers)
-    required_rows = max(len(tokenizer), int(model.get_input_embeddings().weight.shape[0]))
+    base_embedding_rows = int(model.get_input_embeddings().weight.shape[0])
+    plan = expand_tokenizer(
+        tokenizer,
+        args.tier,
+        tokenizers,
+        base_vocab_size=base_embedding_rows,
+    )
+    required_rows = max(
+        tokenizer_effective_vocab_size(tokenizer),
+        base_embedding_rows,
+    )
     if required_rows != int(model.get_input_embeddings().weight.shape[0]):
         model.resize_token_embeddings(required_rows, mean_resizing=False)
     initialize_mean_embeddings(model, plan, torch)
@@ -183,8 +188,7 @@ def main() -> int:
                         domain=record.domain,
                     ),
                 )
-                prompt = _apply_chat_template(tokenizer, messages)
-                encoded = tokenizer(prompt, return_tensors="pt", add_special_tokens=False)
+                encoded = encoded_chat_batch(tokenizer, [messages])
                 input_tokens = int(encoded["input_ids"].shape[1])
                 if input_tokens + study.max_new_tokens > args.max_context_tokens:
                     raise RuntimeError(

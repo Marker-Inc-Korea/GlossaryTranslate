@@ -15,6 +15,7 @@ from experiments.contextual_dora.common import (
 )
 
 MODEL_KEYS = ("qwen3-30b-a3b", "gemma4-31b")
+SUPPORTED_MODEL_KEYS = ("qwen3-30b-a3b", "qwen4-35b-a3b", "gemma4-31b")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -24,19 +25,23 @@ def _parser() -> argparse.ArgumentParser:
             "observed for both declared models"
         )
     )
-    for model_key in MODEL_KEYS:
+    parser.add_argument(
+        "--model-key",
+        action="append",
+        choices=SUPPORTED_MODEL_KEYS,
+        help="Two model keys; defaults to the preserved Qwen3/Gemma v5 pair",
+    )
+    for model_key in SUPPORTED_MODEL_KEYS:
         option = model_key.replace("-", "_")
         parser.add_argument(
             f"--{model_key}-all-pairs",
             dest=f"{option}_pairs",
             type=Path,
-            required=True,
         )
         parser.add_argument(
             f"--{model_key}-selection-manifest",
             dest=f"{option}_manifest",
             type=Path,
-            required=True,
         )
     parser.add_argument("--minimum-failed-documents", type=int, default=4)
     parser.add_argument("--selected-pairs", type=int, default=340)
@@ -82,21 +87,24 @@ def select_joint_failures(
     minimum_failed_documents: int,
     selected_pairs: int,
     expected_documents: int = 10,
+    model_keys: tuple[str, str] = MODEL_KEYS,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    if set(model_rows) != set(MODEL_KEYS):
+    if len(model_keys) != 2 or len(set(model_keys)) != 2:
+        raise ValueError("exactly two distinct model keys are required")
+    if set(model_rows) != set(model_keys):
         raise ValueError("both declared model results are required")
     if not 1 <= minimum_failed_documents <= expected_documents:
         raise ValueError("minimum failed documents is outside the declared range")
     if selected_pairs < 1:
         raise ValueError("selected pair count must be positive")
 
-    pair_ids = set(model_rows[MODEL_KEYS[0]])
-    if pair_ids != set(model_rows[MODEL_KEYS[1]]):
+    pair_ids = set(model_rows[model_keys[0]])
+    if pair_ids != set(model_rows[model_keys[1]]):
         raise ValueError("the two model results do not contain the same pair IDs")
 
     eligible: list[tuple[str, list[int]]] = []
     for pair_id in pair_ids:
-        rows = [model_rows[model_key][pair_id] for model_key in MODEL_KEYS]
+        rows = [model_rows[model_key][pair_id] for model_key in model_keys]
         identity = {
             (
                 str(row.get("source") or ""),
@@ -127,8 +135,8 @@ def select_joint_failures(
 
     output = []
     for rank, (pair_id, failures) in enumerate(eligible[:selected_pairs], 1):
-        source = model_rows[MODEL_KEYS[0]][pair_id]
-        model_failures = dict(zip(MODEL_KEYS, failures, strict=True))
+        source = model_rows[model_keys[0]][pair_id]
+        model_failures = dict(zip(model_keys, failures, strict=True))
         minimum = min(failures)
         output.append(
             {
@@ -196,24 +204,35 @@ def main() -> int:
     if args.output.exists() or args.manifest.exists():
         raise SystemExit("refusing to overwrite joint selection artifacts")
 
+    model_keys = tuple(args.model_key or MODEL_KEYS)
+    if len(model_keys) != 2 or len(set(model_keys)) != 2:
+        raise SystemExit("exactly two distinct --model-key values are required")
     pair_paths = {
         model_key: getattr(args, f'{model_key.replace("-", "_")}_pairs')
-        for model_key in MODEL_KEYS
+        for model_key in model_keys
     }
     manifest_paths = {
         model_key: getattr(args, f'{model_key.replace("-", "_")}_manifest')
-        for model_key in MODEL_KEYS
+        for model_key in model_keys
     }
+    missing = [
+        model_key
+        for model_key in model_keys
+        if pair_paths[model_key] is None or manifest_paths[model_key] is None
+    ]
+    if missing:
+        raise SystemExit(f"missing result paths for model keys: {missing}")
     model_rows = {
         model_key: _validated_rows(
             pair_paths[model_key], manifest_paths[model_key], expected_documents=10
         )
-        for model_key in MODEL_KEYS
+        for model_key in model_keys
     }
     selected, stats = select_joint_failures(
         model_rows,
         minimum_failed_documents=args.minimum_failed_documents,
         selected_pairs=args.selected_pairs,
+        model_keys=model_keys,
     )
     write_jsonl(args.output, selected)
     manifest = {
@@ -224,7 +243,7 @@ def main() -> int:
             "number of ten independent documents"
         ),
         "difficulty_uses_frequency_or_token_saving": False,
-        "models": list(MODEL_KEYS),
+        "models": list(model_keys),
         "documents_per_pair_per_model": 10,
         "minimum_failed_documents_per_model": args.minimum_failed_documents,
         "ranking": [
@@ -244,7 +263,7 @@ def main() -> int:
                     "sha256": sha256_file(manifest_paths[model_key]),
                 },
             }
-            for model_key in MODEL_KEYS
+            for model_key in model_keys
         },
         "counts": stats,
         "output": {

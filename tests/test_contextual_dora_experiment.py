@@ -8,9 +8,12 @@ from pathlib import Path
 
 import pytest
 
+from experiments.contextual_dora.agrovoc import parse_agrovoc_core
 from experiments.contextual_dora.audit_full_un_terms import (
     audit_corpus,
+    build_agrovoc_pair_inventory,
     build_pair_inventory,
+    merge_pair_inventories,
 )
 from experiments.contextual_dora.build_failure_expansion_plan import (
     build_expansion_plan,
@@ -74,6 +77,7 @@ from experiments.contextual_dora.modeling import (
     attention_target_names,
     load_model_spec,
     token_training_config,
+    tokenizer_effective_vocab_size,
     trainable_parameter_manifest,
 )
 from experiments.contextual_dora.predict_base_failures import (
@@ -1575,6 +1579,55 @@ def test_un_thesaurus_parser_keeps_language_labels_and_scheme(tmp_path: Path) ->
     assert concepts[0].labels["zh"] == "医学"
 
 
+def test_agrovoc_parser_resolves_skos_xl_labels_and_merges_provenance(
+    tmp_path: Path,
+) -> None:
+    archive_path = tmp_path / "agrovoc_core.nt.zip"
+    pref = "http://www.w3.org/2008/05/skos-xl#prefLabel"
+    literal = "http://www.w3.org/2008/05/skos-xl#literalForm"
+    concept = "http://aims.fao.org/aos/agrovoc/c_1"
+    labels = {
+        "en": ("xl_en_1", "central bank"),
+        "es": ("xl_es_1", "banco central"),
+        "ru": ("xl_ru_1", "центральный банк"),
+        "zh": ("xl_zh_1", "中央银行"),
+    }
+    lines = [
+        f"<{concept}> <{pref}> <http://aims.fao.org/aos/agrovoc/{uri}> .\n"
+        for uri, _value in labels.values()
+    ]
+    lines.extend(
+        f'<http://aims.fao.org/aos/agrovoc/{uri}> <{literal}> '
+        f'{json.dumps(value, ensure_ascii=True)}@{language} .\n'
+        for language, (uri, value) in labels.items()
+    )
+    with zipfile.ZipFile(archive_path, "w") as archive:
+        archive.writestr("agrovoc_core.nt", "".join(lines))
+
+    concepts = parse_agrovoc_core(archive_path)
+    agrovoc = build_agrovoc_pair_inventory(
+        archive_path,
+        directions=("en-es",),
+    )
+    agrovoc_pair = next(iter(agrovoc.values()))
+    duplicate = {
+        agrovoc_pair.pair_id: type(agrovoc_pair)(
+            **{
+                **agrovoc_pair.to_dict(),
+                "provenance_sources": ("un_thesaurus",),
+            }
+        )
+    }
+    merged = merge_pair_inventories(duplicate, agrovoc)
+
+    assert concepts[0].labels == {key: value[1] for key, value in labels.items()}
+    assert agrovoc_pair.domain == "agriculture and food"
+    assert merged[agrovoc_pair.pair_id].provenance_sources == (
+        "agrovoc",
+        "un_thesaurus",
+    )
+
+
 def test_full_un_audit_starts_from_termbase_and_keeps_independent_probes(
     tmp_path: Path,
 ) -> None:
@@ -2167,15 +2220,32 @@ def test_masked_sft_example_uses_offsets_when_generation_prefix_differs() -> Non
     assert masked_sft_example(FakeTokenizer(), row, 8)["labels"] == [-100, 2, 3]
 
 
-def test_model_matrix_pins_qwen_and_gemma4_revisions() -> None:
+def test_model_matrix_pins_qwen4_and_gemma4_revisions() -> None:
     config = Path("experiments/contextual_dora/models.json")
 
-    qwen = load_model_spec(config, "qwen3-30b-a3b")
+    qwen = load_model_spec(config, "qwen4-35b-a3b")
     gemma = load_model_spec(config, "gemma4-31b")
 
-    assert qwen["model_id"] == "Qwen/Qwen3-30B-A3B"
+    assert qwen["model_id"] == "Qwen/Qwen4-35B-A3B"
+    assert qwen["gpu_count"] == 2
+    assert qwen["device_map"] == "balanced"
+    assert qwen["tokenizer_subfolder"] == "tokenizer-compat"
     assert gemma["model_id"] == "google/gemma-4-31B-it"
     assert len(qwen["revision"]) == len(gemma["revision"]) == 40
+
+
+def test_effective_vocab_size_includes_custom_tokenizer_added_ids() -> None:
+    class FakeTokenizer:
+        def __len__(self):
+            return 4
+
+        def get_vocab(self):
+            return {"a": 0, "b": 1, "c": 2, "d": 3}
+
+        def get_added_vocab(self):
+            return {"new": 4, "newer": 5}
+
+    assert tokenizer_effective_vocab_size(FakeTokenizer()) == 6
 
 
 def test_sft_manifest_validation_checks_data_and_tier_hashes(tmp_path: Path) -> None:

@@ -45,8 +45,14 @@ def _version(name: str) -> str:
         return "not installed"
 
 
-def _apply_chat_template(tokenizer: Any, messages: list[dict[str, str]]) -> str:
-    kwargs = {"tokenize": False, "add_generation_prompt": True}
+def encoded_chat_batch(tokenizer: Any, messages: list[list[dict[str, str]]]) -> Any:
+    kwargs = {
+        "tokenize": True,
+        "add_generation_prompt": True,
+        "padding": True,
+        "return_tensors": "pt",
+        "return_dict": True,
+    }
     try:
         return tokenizer.apply_chat_template(messages, **kwargs, enable_thinking=False)
     except TypeError:
@@ -127,7 +133,7 @@ def main() -> int:
         pending_ids = {str(row["id"]) for row in batch} - completed
         if not pending_ids:
             continue
-        prompts = []
+        conversations = []
         for row in batch:
             messages = builder.build(
                 str(row["source"]),
@@ -140,13 +146,8 @@ def main() -> int:
                     ),
                 ),
             )
-            prompts.append(_apply_chat_template(tokenizer, messages))
-        encoded = tokenizer(
-            prompts,
-            return_tensors="pt",
-            add_special_tokens=False,
-            padding=True,
-        )
+            conversations.append(messages)
+        encoded = encoded_chat_batch(tokenizer, conversations)
         input_tokens = [int(value) for value in encoded["attention_mask"].sum(dim=1)]
         for row, token_count in zip(batch, input_tokens, strict=True):
             if token_count + args.max_new_tokens > args.max_context_tokens:

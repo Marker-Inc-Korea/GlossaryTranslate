@@ -31,6 +31,7 @@ from experiments.contextual_dora.modeling import (
     load_model_spec,
     require_slurm_cuda,
     token_training_config,
+    tokenizer_effective_vocab_size,
     trainable_parameter_manifest,
     verify_mean_embeddings,
     verify_tokenizer_reload,
@@ -425,11 +426,16 @@ def main() -> int:
         transformers=transformers,
         cache_dir=args.cache_dir,
     )
-    base_vocab_size = len(tokenizer)
     base_embedding_rows = int(model.get_input_embeddings().weight.shape[0])
     base_output_rows = int(model.get_output_embeddings().weight.shape[0])
-    plan = expand_tokenizer(tokenizer, args.tier, tokenizers)
-    expanded_vocab_size = len(tokenizer)
+    base_vocab_size = base_embedding_rows
+    plan = expand_tokenizer(
+        tokenizer,
+        args.tier,
+        tokenizers,
+        base_vocab_size=base_embedding_rows,
+    )
+    expanded_vocab_size = tokenizer_effective_vocab_size(tokenizer)
     required_rows = max(expanded_vocab_size, base_embedding_rows)
     if required_rows != base_embedding_rows:
         model.resize_token_embeddings(required_rows, mean_resizing=False)

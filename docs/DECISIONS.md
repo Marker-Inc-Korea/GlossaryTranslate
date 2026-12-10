@@ -621,3 +621,55 @@ full-stage contexts per pair; its pilot minimums are exactly five per semantic p
 and twenty per added surface. Exact hashes and ignored artifact paths are recorded in
 `experiments/contextual_dora/failure_mined_input_preparation_result_v5.json`. This is
 input evidence only and makes no model-performance claim.
+
+## 27. Re-mine a larger shared term set for Qwen4 and Gemma4
+
+**Date:** 2026-12-10
+
+**Decision:** Preserve the v5 Qwen3/Gemma4 comparison and start a separately named
+v6 experiment for the pinned `Qwen/Qwen4-35B-A3B` and existing pinned Gemma 4 31B
+model. Do not transfer Qwen3 base-failure labels to Qwen4. Re-run deterministic
+base/no-term mining for both v6 models and use one shared target of 500 directional
+semantic pairs and byte-identical contextual SFT rows.
+
+**Candidate expansion:** Add the official AGROVOC Core preferred labels in English,
+Spanish, Russian, and Chinese to the existing UN Thesaurus inventory. The fixed
+archives yield 168,258 AGROVOC directional pairs and 173,524 pairs after merging 895
+cross-source duplicates with the existing 6,161-pair inventory. AGROVOC is candidate
+reference data under CC BY IGO 3.0; its archive and derived terms remain ignored and
+are not redistributed. Audit every candidate against the full fixed-hash UN
+six-way corpus, and retain only pairs with at least 75 independent reference
+documents and exactly ten deterministic probe documents.
+
+**Semantic rule:** Coverage is an evidence-sufficiency filter, not a difficulty
+score. A pair is eligible only when its expected target occurs in the reference but
+is absent from each model's deterministic no-term output in at least four of ten
+documents. Rank eligible pairs only by the two models' omission counts and freeze the
+first 500. If fewer than 500 meet 4-of-10, record the complete joint threshold grid
+and projected context scale, stop, and request a decision before lowering the rule.
+Frequency, document frequency, tokenizer fragmentation, and token saving cannot add
+or classify a hard semantic pair.
+
+**Execution order:** Stop rather than resume the superseded v5 Gemma run. First run
+the v6 term/data audit. In parallel, use one Slurm-only two-GPU compatibility job to
+verify that Qwen4 loads with the pinned Transformers release, stays on its allocated
+GPUs, generates text, and exposes only language full-attention q/k/v/o targets. After
+the shared v6 data is prepared, train Gemma4 first while retaining Qwen4 as the
+follow-up on the same SFT rows. Physical GPU 0 is no longer prohibited; all CUDA work
+still requires scheduler allocation and runtime device-count/memory checks.
+
+**Quality checks:** Remove performance-threshold stop gates. Always record paired
+`base`, `expanded_init`, and `contextual_trained` results under `no_term` and `proper`.
+Keep only the one-time structural checks that detect an invalid experiment: split and
+evaluation leakage, tokenizer round-trip, trainable-parameter scope, unchanged
+pre-existing embedding rows, unchanged stage-2 new rows, and Slurm device placement.
+Qwen4's reference Python tokenizer bypasses user-added tokens inside chat segments,
+so the v6 expansion uses the same pinned model repository's documented
+`tokenizer-compat/` files. That compatibility tokenizer omits 243 model-reserved IDs;
+fill them with their reserved placeholders first and require real new-token IDs to
+begin at 248,320. A CPU round-trip must prove standalone, sentence-context, chat-
+template, save, and reload behavior before training.
+The declaration and first entry points are
+`experiments/contextual_dora/failure_mined_plan_v6.json`,
+`experiments/slurm/run_term_data_preparation_v6.sbatch`, and
+`experiments/slurm/run_qwen4_compatibility_v6.sbatch`.

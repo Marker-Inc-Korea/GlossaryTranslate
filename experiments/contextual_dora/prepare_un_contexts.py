@@ -34,6 +34,7 @@ SCHEME_DOMAINS = {
     "08": "information technology and communications",
     "10": "medical and public health",
     "18": "science and technology",
+    "agrovoc": "agriculture and food",
 }
 _LABEL = re.compile(r'"((?:\\.|[^"\\])*)"@(en|es|ru|zh)\b')
 

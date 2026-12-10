@@ -38,6 +38,16 @@ def load_model_spec(path: str | Path, key: str) -> dict[str, Any]:
         raise ValueError(f"model {key!r} must use an immutable 40-character revision")
     if spec.get("auto_class") not in {"causal_lm", "multimodal_lm"}:
         raise ValueError(f"model {key!r} has unsupported auto_class")
+    gpu_count = int(spec.get("gpu_count", 1))
+    if gpu_count < 1:
+        raise ValueError(f"model {key!r} must request at least one GPU")
+    device_map = spec.get("device_map", {"": 0})
+    if gpu_count == 1 and device_map != {"": 0}:
+        raise ValueError(f"single-GPU model {key!r} must use device 0")
+    if gpu_count > 1 and device_map not in {"auto", "balanced", "balanced_low_0"}:
+        raise ValueError(f"multi-GPU model {key!r} needs an Accelerate device map")
+    spec["gpu_count"] = gpu_count
+    spec["device_map"] = device_map
     spec["key"] = key
     return spec
 
@@ -68,21 +78,37 @@ def load_model_and_tokenizer(
     transformers: Any,
     cache_dir: Path | None,
 ) -> tuple[Any, Any]:
+    gpu_count = int(spec.get("gpu_count", 1))
+    visible_gpus = int(torch.cuda.device_count())
+    if visible_gpus != gpu_count:
+        raise RuntimeError(
+            f"model requires exactly {gpu_count} visible GPU(s), found {visible_gpus}"
+        )
     cache = str(cache_dir) if cache_dir else None
+    tokenizer_kwargs = {
+        "revision": spec["revision"],
+        "cache_dir": cache,
+        "use_fast": True,
+        "trust_remote_code": bool(spec.get("tokenizer_trust_remote_code", False)),
+    }
+    if spec.get("tokenizer_subfolder"):
+        tokenizer_kwargs["subfolder"] = str(spec["tokenizer_subfolder"])
     tokenizer = transformers.AutoTokenizer.from_pretrained(
         spec["model_id"],
-        revision=spec["revision"],
-        cache_dir=cache,
-        use_fast=True,
+        **tokenizer_kwargs,
     )
     kwargs = {
         "revision": spec["revision"],
         "cache_dir": cache,
         "dtype": torch.bfloat16,
         "low_cpu_mem_usage": True,
-        "device_map": {"": 0},
+        "device_map": spec.get("device_map", {"": 0}),
         "attn_implementation": "sdpa",
     }
+    if gpu_count > 1:
+        kwargs["max_memory"] = {
+            index: "88GiB" for index in range(gpu_count)
+        }
     if spec["auto_class"] == "causal_lm":
         model_class = transformers.AutoModelForCausalLM
     else:
@@ -184,12 +210,72 @@ def _added_token(tokenizers: Any, token: str) -> Any:
     )
 
 
-def expand_tokenizer(tokenizer: Any, tier_path: Path, tokenizers: Any) -> list[dict[str, Any]]:
+def tokenizer_effective_vocab_size(tokenizer: Any) -> int:
+    """Include added-token IDs even when a custom tokenizer keeps ``len`` fixed."""
+    token_ids = [int(value) for value in tokenizer.get_vocab().values()]
+    token_ids.extend(int(value) for value in tokenizer.get_added_vocab().values())
+    if not token_ids:
+        raise ValueError("tokenizer vocabulary is empty")
+    return max(token_ids) + 1
+
+
+def _fill_reserved_token_ids(
+    tokenizer: Any,
+    *,
+    target_size: int,
+    tokenizers: Any,
+) -> None:
+    current_size = tokenizer_effective_vocab_size(tokenizer)
+    if current_size > target_size:
+        raise ValueError(
+            f"tokenizer has {current_size} IDs but the model has only {target_size} rows"
+        )
+    if current_size == target_size:
+        return
+    placeholders = [
+        tokenizers.AddedToken(
+            f"<|reserved_token_{token_id}|>",
+            single_word=False,
+            lstrip=False,
+            rstrip=False,
+            normalized=False,
+            special=True,
+        )
+        for token_id in range(current_size, target_size)
+    ]
+    added = tokenizer.add_tokens(placeholders, special_tokens=True)
+    if added != len(placeholders):
+        raise ValueError(
+            f"requested {len(placeholders)} reserved IDs but added {added}"
+        )
+    for expected_id, placeholder in zip(
+        range(current_size, target_size), placeholders, strict=True
+    ):
+        actual_id = int(tokenizer.convert_tokens_to_ids(str(placeholder)))
+        if actual_id != expected_id:
+            raise ValueError(
+                f"reserved tokenizer ID mismatch: expected {expected_id}, got {actual_id}"
+            )
+
+
+def expand_tokenizer(
+    tokenizer: Any,
+    tier_path: Path,
+    tokenizers: Any,
+    *,
+    base_vocab_size: int | None = None,
+) -> list[dict[str, Any]]:
     rows = list(read_jsonl(tier_path))
     if len(rows) not in {64, 128, 256, 512}:
         raise ValueError(f"unsupported or incomplete tier size: {len(rows)}")
+    if base_vocab_size is not None:
+        _fill_reserved_token_ids(
+            tokenizer,
+            target_size=base_vocab_size,
+            tokenizers=tokenizers,
+        )
     requested = [_added_token(tokenizers, str(row["token"])) for row in rows]
-    base_vocab_size = len(tokenizer)
+    base_vocab_size = tokenizer_effective_vocab_size(tokenizer)
     added_count = tokenizer.add_tokens(requested)
     if added_count != len(rows):
         raise ValueError(f"requested {len(rows)} tokens but tokenizer added {added_count}")
@@ -352,7 +438,11 @@ def verify_tokenizer_reload(tokenizer: Any, plan: list[dict[str, Any]], output: 
     from transformers import AutoTokenizer
 
     tokenizer.save_pretrained(output)
-    reloaded = AutoTokenizer.from_pretrained(output, use_fast=True)
+    reloaded = AutoTokenizer.from_pretrained(
+        output,
+        use_fast=True,
+        trust_remote_code=True,
+    )
     for row in plan:
         token = str(row["token"])
         expected = int(row["new_id"])

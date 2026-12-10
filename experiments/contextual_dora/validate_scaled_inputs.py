@@ -18,6 +18,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--cache-dir", type=Path)
+    parser.add_argument("--trust-remote-code", action="store_true")
+    parser.add_argument("--tokenizer-subfolder")
+    parser.add_argument("--base-vocab-size", type=int)
     parser.add_argument("--tier", type=Path, required=True)
     parser.add_argument("--sft", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -51,13 +54,24 @@ def main() -> int:
     import tokenizers
     import transformers
 
+    tokenizer_kwargs = {
+        "revision": args.revision,
+        "cache_dir": str(args.cache_dir / "hub") if args.cache_dir else None,
+        "use_fast": True,
+        "trust_remote_code": args.trust_remote_code,
+    }
+    if args.tokenizer_subfolder:
+        tokenizer_kwargs["subfolder"] = args.tokenizer_subfolder
     tokenizer = transformers.AutoTokenizer.from_pretrained(
         args.model,
-        revision=args.revision,
-        cache_dir=str(args.cache_dir / "hub") if args.cache_dir else None,
-        use_fast=True,
+        **tokenizer_kwargs,
     )
-    plan = expand_tokenizer(tokenizer, args.tier, tokenizers)
+    plan = expand_tokenizer(
+        tokenizer,
+        args.tier,
+        tokenizers,
+        base_vocab_size=args.base_vocab_size,
+    )
     new_ids = {int(row["new_id"]) for row in plan}
     tier_tokens = {str(row["token"]) for row in plan}
     limits = {

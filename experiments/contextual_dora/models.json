@@ -8,6 +8,16 @@
       "architecture": "MoE",
       "license": "Apache-2.0"
     },
+    "qwen4-35b-a3b": {
+      "model_id": "Qwen/Qwen4-35B-A3B",
+      "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+      "auto_class": "multimodal_lm",
+      "architecture": "35B-A3B MoE multimodal model; text-only inputs and full self-attention q/k/v/o in this experiment",
+      "license": "Apache-2.0",
+      "gpu_count": 2,
+      "device_map": "balanced",
+      "tokenizer_subfolder": "tokenizer-compat"
+    },
     "gemma4-31b": {
       "model_id": "google/gemma-4-31B-it",
       "revision": "842da3794eaa0b77d5f08bae87a17459d91ff475",

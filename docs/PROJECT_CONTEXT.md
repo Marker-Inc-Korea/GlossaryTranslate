@@ -149,10 +149,22 @@ data expansion and input preparation now pass: both model paths contain the same
 strong train-ready gate. The full shared SFT has 302,774 contextual, 128,106 replay,
 and 4,500 validation rows. Its 8,000-row pilot prefix covers every semantic pair at
 least five times and every one of the shared 256 token surfaces at least twenty times;
-both tokenizer round-trip checks pass. No v5 GPU training or held-out evaluation has
-yet been submitted. See
+both tokenizer round-trip checks pass. The Qwen v5 capped run completed without a
+favorable post-training validation result. The Gemma v5 run was stopped after its
+first stage when the comparison was superseded; no final Gemma artifact or held-out
+v5 evaluation is claimed. See
 `experiments/contextual_dora/failure_mined_joint_selection_result_v5.json` and
 `experiments/contextual_dora/failure_mined_input_preparation_result_v5.json`.
+
+The separately named v6 successor replaces Qwen3 with the pinned public
+`Qwen/Qwen4-35B-A3B`, retains the pinned Gemma 4 model, and targets one shared set of
+500 hard directional pairs. Its candidate inventory adds public AGROVOC preferred
+labels to the UN Thesaurus, but selection remains based only on repeated expected-
+target omissions by both base models. If fewer than 500 pairs meet the unchanged
+4-of-10 joint criterion, the pipeline stops and reports the threshold grid rather
+than relaxing it automatically. The first work is a CPU full-corpus data audit and a
+separate two-GPU Qwen4 compatibility check; no v6 performance result exists yet. See
+`experiments/contextual_dora/failure_mined_plan_v6.json`.
 
 ## Public data and licenses
 
@@ -167,6 +179,8 @@ yet been submitted. See
 - DGT Translation Memory v2021: optional document-grouped English-Spanish contextual
   training, European Commission reuse terms with source, update-date, and ownership
   acknowledgement
+- AGROVOC Core: multilingual term candidates, selected-language content under CC BY
+  IGO 3.0; raw and derived term strings are not redistributed
 - Public source text is downloaded from upstream and is not redistributed in the
   package or result-only release bundle.
 
@@ -194,9 +208,8 @@ yet been submitted. See
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Run the CPU-validated shared-340-pair v5 Qwen and Gemma jobs in parallel through
-   Slurm on approved GPUs without opening
-   held-out/fixed tests before each validation gate passes.
+6. Complete the declared v6 combined-term corpus audit and Qwen4 compatibility run,
+   then mine the shared Qwen4/Gemma4 500-pair data before any new adaptation training.
 
 ## Starting a new OMX session
 

@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "scope": "Qwen4/Gemma4 shared 500-pair failure-mined contextual embedding plus attention DoRA successor",
+  "predecessor_preservation": "All embedding-only, v1-v5 data, predictions, partial runs, and reports remain unchanged. The cancelled v5 Gemma job is not resumed and no v5 artifact is reused as a v6 model result.",
+  "models": {
+    "qwen4-35b-a3b": {
+      "model_id": "Qwen/Qwen4-35B-A3B",
+      "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+      "gpu_count": 2,
+      "tokenizer": "official tokenizer-compat subfolder; fill official reserved IDs through model vocabulary row 248319 before assigning new IDs",
+      "role": "new base-failure mining and follow-up training"
+    },
+    "gemma4-31b": {
+      "model_id": "google/gemma-4-31B-it",
+      "revision": "842da3794eaa0b77d5f08bae87a17459d91ff475",
+      "gpu_count": 1,
+      "role": "new shared-set base-failure mining and first training run"
+    }
+  },
+  "term_inventory": {
+    "sources": [
+      {
+        "name": "United Nations Thesaurus 2026-10-15",
+        "sha256": "b517b15f6c3b2595393af793d7d474a70cfbbcca2e9ee0056b9eb86ff7cca604",
+        "directional_pairs": 6161
+      },
+      {
+        "name": "AGROVOC Core",
+        "url": "https://agrovoc.fao.org/latestAgrovoc/agrovoc_core.nt.zip",
+        "sha256": "d0e1f4607b400c4fed0342ac4c32b4b7023c69dd3b6002b1ce78e6571c712382",
+        "directional_pairs": 168258,
+        "license": "CC BY IGO 3.0 for the selected English, Spanish, Russian, and Chinese content"
+      }
+    ],
+    "directions": ["en-es", "en-ru", "en-zh", "zh-en"],
+    "exact_merged_directional_pairs": 173524,
+    "cross_source_duplicate_pairs": 895,
+    "candidate_hygiene": "preferred labels, unambiguous source mapping per termbase, source length at most 80 characters, target length at most 120 characters",
+    "frequency_or_token_saving_used_as_difficulty": false,
+    "raw_terms_redistributed": false
+  },
+  "corpus_audit": {
+    "source": "United Nations Parallel Corpus v1.0 six-way",
+    "expected_aligned_rows": 11365709,
+    "minimum_reference_documents": 75,
+    "probe_documents_per_pair": 10,
+    "probe_seed": "full-un-failure-mining-v6-qwen4-gemma4",
+    "coverage_role": "candidate evidence sufficiency only; it does not classify or rank term difficulty",
+    "fixed_evaluation_sources_excluded": true
+  },
+  "semantic_selection": {
+    "criterion": "the expected target is present in the reference and absent from each deterministic base no-term model output in at least 4 of 10 independent documents",
+    "minimum_failed_documents_per_model": 4,
+    "minimum_failure_rate_per_model": 0.4,
+    "target_shared_pairs": 500,
+    "ranking_after_eligibility": [
+      "joint minimum failed documents descending",
+      "joint total failed documents descending",
+      "joint maximum failed documents descending",
+      "pair_id ascending"
+    ],
+    "same_pairs_and_context_data_for_both_models": true,
+    "insufficient_count_policy": "Stop after reporting the exact criterion grid and projected context counts. Do not lower the 4-of-10 rule without user confirmation."
+  },
+  "data_and_training_order": {
+    "sequence": [
+      "combined term and full-corpus coverage audit",
+      "Qwen4 and Gemma4 deterministic base no-term mining",
+      "shared 500-pair selection",
+      "shared document-disjoint context extraction and tokenizer-specific candidate analysis",
+      "Gemma4 contextual embedding plus DoRA training first",
+      "Qwen4 follow-up training on byte-identical SFT rows"
+    ],
+    "context_sources_after_selection": [
+      "United Nations Parallel Corpus v1.0 six-way",
+      "Wikimedia Content Translation",
+      "DGT Translation Memory v2021 English-Spanish",
+      "UNPC v1.0 OPUS English-Spanish pairwise packaging"
+    ],
+    "stage1_target_rows": 302774,
+    "stage2_replay_rows": 128106,
+    "validation_rows": 4500,
+    "training_tier_target": 512,
+    "tier_fallback_policy": "Use the largest complete shared 64/128/256/512 surface tier supported by repeated train and validation documents; never add an unselected semantic pair to fill a tier.",
+    "metric_gate_policy": "Record all base, expanded_init, and contextual_trained comparisons but do not stop training or evaluation on a quality metric threshold."
+  },
+  "structural_checks": [
+    "train, validation, test, mining, and fixed-evaluation overlap is zero",
+    "tokenizer round-trip and sentence-context matching",
+    "Qwen4 new token IDs begin at 248320 after filling the compatibility tokenizer's omitted reserved IDs",
+    "trainable parameters are only new-token embedding deltas and language self-attention q/k/v/o DoRA",
+    "pre-existing embedding rows remain unchanged and stage-2 new-token rows remain unchanged",
+    "Slurm exposes exactly the model's declared GPU count and sufficient device memory"
+  ],
+  "execution": {
+    "gpu_policy": "Slurm only; scheduler-selected RTX PRO 6000 devices, including physical device 0 when assigned",
+    "qwen4_compatibility_script": "experiments/slurm/run_qwen4_compatibility_v6.sbatch",
+    "data_preparation_script": "experiments/slurm/run_term_data_preparation_v6.sbatch",
+    "ignored_audit_root": "results/contextual-dora-term-scale-audit-v6",
+    "ignored_run_root": "results/contextual-dora-failure-mined-v6",
+    "commit_before_gpu_submission": true,
+    "external_hosted_llm_api": false
+  }
+}

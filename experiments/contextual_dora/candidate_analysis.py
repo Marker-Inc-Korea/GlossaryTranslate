@@ -50,6 +50,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--model")
     parser.add_argument("--revision")
     parser.add_argument("--cache-dir", type=Path)
+    parser.add_argument("--trust-remote-code", action="store_true")
+    parser.add_argument("--tokenizer-subfolder")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--min-frequency", type=int, default=2)
     parser.add_argument("--min-doc-frequency", type=int, default=2)
@@ -114,19 +116,38 @@ def _tokenized_inventory(
     model: str,
     revision: str,
     cache_dir: Path | None,
+    trust_remote_code: bool = False,
+    tokenizer_subfolder: str | None = None,
 ) -> dict[str, tuple[int, ...]]:
     if cache_dir:
         os.environ.setdefault("HF_HOME", str(cache_dir))
-    from tokenizers import Tokenizer
+    if trust_remote_code or tokenizer_subfolder:
+        from transformers import AutoTokenizer
 
-    tokenizer = Tokenizer.from_pretrained(
-        model,
-        revision=revision,
-    )
+        tokenizer_kwargs: dict[str, Any] = {
+            "revision": revision,
+            "cache_dir": str(cache_dir / "hub") if cache_dir else None,
+            "trust_remote_code": trust_remote_code,
+            "use_fast": True,
+        }
+        if tokenizer_subfolder:
+            tokenizer_kwargs["subfolder"] = tokenizer_subfolder
+        tokenizer = AutoTokenizer.from_pretrained(
+            model,
+            **tokenizer_kwargs,
+        )
+    else:
+        from tokenizers import Tokenizer
+
+        tokenizer = Tokenizer.from_pretrained(
+            model,
+            revision=revision,
+        )
     vocabulary = tokenizer.get_vocab()
     inventory = {}
     for token in sorted(_glossary_strings(rows)):
-        old_ids = tokenizer.encode(token, add_special_tokens=False).ids
+        encoded = tokenizer.encode(token, add_special_tokens=False)
+        old_ids = encoded if trust_remote_code else encoded.ids
         if token not in vocabulary and len(old_ids) > 1:
             inventory[token] = tuple(int(value) for value in old_ids)
     return inventory
@@ -401,6 +422,8 @@ def main() -> int:
             model=args.model,
             revision=args.revision,
             cache_dir=args.cache_dir,
+            trust_remote_code=args.trust_remote_code,
+            tokenizer_subfolder=args.tokenizer_subfolder,
         )
         inventory_source = f"{args.model}@{args.revision}"
 

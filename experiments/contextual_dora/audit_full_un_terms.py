@@ -7,10 +7,11 @@ import math
 import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from experiments.contextual_dora.agrovoc import parse_agrovoc_core
 from experiments.contextual_dora.common import (
     normalize_text,
     sha256_file,
@@ -46,8 +47,9 @@ class AuditPair:
     domain: str
     concept_id: str
     scheme: str
+    provenance_sources: tuple[str, ...] = ()
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "pair_id": self.pair_id,
             "source": self.source,
@@ -57,6 +59,7 @@ class AuditPair:
             "domain": self.domain,
             "concept_id": self.concept_id,
             "scheme": self.scheme,
+            "provenance_sources": list(self.provenance_sources),
         }
 
 
@@ -78,6 +81,11 @@ def _parser() -> argparse.ArgumentParser:
     for language in LANGUAGE_NAMES:
         parser.add_argument(f"--{language}", type=Path, required=True)
     parser.add_argument("--termbase", type=Path, required=True)
+    parser.add_argument(
+        "--agrovoc",
+        type=Path,
+        help="Optional official AGROVOC core N-Triples ZIP to merge into the inventory",
+    )
     parser.add_argument("--evaluation-config", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--min-characters", type=int, default=20)
@@ -121,6 +129,7 @@ def build_pair_inventory(
                 domain=entry.domain,
                 concept_id=str(entry.metadata.get("concept_id") or ""),
                 scheme=str(entry.metadata.get("scheme") or ""),
+                provenance_sources=("un_thesaurus",),
             )
             previous = inventory.get(key)
             if previous is not None and previous != row:
@@ -129,6 +138,75 @@ def build_pair_inventory(
     if not inventory:
         raise ValueError("the selected UN Thesaurus scope produced no term pairs")
     return inventory
+
+
+def build_agrovoc_pair_inventory(
+    archive: Path,
+    *,
+    directions: Iterable[str] = DEFAULT_DIRECTIONS,
+) -> dict[str, AuditPair]:
+    concepts = parse_agrovoc_core(archive)
+    inventory: dict[str, AuditPair] = {}
+    for direction in directions:
+        source_code, target_code = direction.split("-", 1)
+        for entry in _direction_entries(concepts, source_code, target_code):
+            key = pair_id(
+                entry.source_lang,
+                entry.target_lang,
+                entry.source,
+                entry.target,
+            )
+            row = AuditPair(
+                pair_id=key,
+                source=entry.source,
+                target=entry.target,
+                source_lang=entry.source_lang,
+                target_lang=entry.target_lang,
+                domain=entry.domain,
+                concept_id=str(entry.metadata.get("concept_id") or ""),
+                scheme="agrovoc",
+                provenance_sources=("agrovoc",),
+            )
+            previous = inventory.get(key)
+            if previous is not None and previous != row:
+                raise ValueError(f"conflicting AGROVOC term pair {key}")
+            inventory[key] = row
+    if not inventory:
+        raise ValueError("the selected AGROVOC scope produced no term pairs")
+    return inventory
+
+
+def merge_pair_inventories(
+    *inventories: Mapping[str, AuditPair],
+) -> dict[str, AuditPair]:
+    merged: dict[str, AuditPair] = {}
+    for inventory in inventories:
+        for key, row in inventory.items():
+            previous = merged.get(key)
+            if previous is None:
+                merged[key] = row
+                continue
+            identity = (
+                normalize_text(previous.source).casefold(),
+                normalize_text(previous.target).casefold(),
+                normalize_text(previous.source_lang),
+                normalize_text(previous.target_lang),
+            )
+            incoming_identity = (
+                normalize_text(row.source).casefold(),
+                normalize_text(row.target).casefold(),
+                normalize_text(row.source_lang),
+                normalize_text(row.target_lang),
+            )
+            if identity != incoming_identity:
+                raise ValueError(f"pair ID collision for {key}")
+            sources = tuple(
+                sorted(set(previous.provenance_sources) | set(row.provenance_sources))
+            )
+            merged[key] = replace(previous, provenance_sources=sources)
+    if not merged:
+        raise ValueError("no term pairs were available to merge")
+    return merged
 
 
 def _source_matchers(
@@ -253,6 +331,7 @@ def audit_corpus(
     probe_documents: int,
     probe_seed: str,
     progress_rows: int,
+    inventory_scope: str = "complete declared UN Thesaurus inventory",
 ) -> dict[str, Any]:
     if min_characters < 1 or max_characters < min_characters:
         raise ValueError("invalid character limits")
@@ -398,6 +477,7 @@ def audit_corpus(
                 "direction": f"{pair.source_lang}->{pair.target_lang}",
                 "domain": pair.domain,
                 "scheme": pair.scheme,
+                "provenance_sources": list(pair.provenance_sources),
             }
         )
     write_jsonl(outputs["coverage"], coverage_rows)
@@ -432,12 +512,22 @@ def audit_corpus(
     elapsed = time.monotonic() - start
     summary = {
         "schema_version": 1,
-        "scope": "complete declared UN Thesaurus inventory before base-failure selection",
+        "scope": f"{inventory_scope} before base-failure selection",
         "aligned_rows": scanned,
         "source_quality_direction_rows": source_quality_rows,
         "source_match_rows": source_match_rows,
         "evaluation_excluded_direction_rows": evaluation_excluded_rows,
         "pair_inventory": len(pairs),
+        "inventory_source_pair_counts": {
+            source: sum(source in pair.provenance_sources for pair in pairs.values())
+            for source in sorted(
+                {
+                    source
+                    for pair in pairs.values()
+                    for source in pair.provenance_sources
+                }
+            )
+        },
         "pairs_with_reference_matches": sum(value > 0 for value in reference_rows.values()),
         "reference_row_distribution": _quantiles(reference_rows[key] for key in pairs),
         "reference_document_distribution": _quantiles(document_counts),
@@ -475,6 +565,13 @@ def main() -> int:
         directions=directions,
         schemes=schemes,
     )
+    inventory_scope = "complete declared UN Thesaurus inventory"
+    if args.agrovoc is not None:
+        pairs = merge_pair_inventories(
+            pairs,
+            build_agrovoc_pair_inventory(args.agrovoc, directions=directions),
+        )
+        inventory_scope = "combined UN Thesaurus and AGROVOC preferred-label inventory"
     audit_corpus(
         ids=args.ids,
         language_paths={
@@ -488,6 +585,7 @@ def main() -> int:
         probe_documents=args.probe_documents,
         probe_seed=args.probe_seed,
         progress_rows=args.progress_rows,
+        inventory_scope=inventory_scope,
     )
     summary_path = args.output_root / "full-un-coverage-summary.json"
     persisted = json.loads(summary_path.read_text(encoding="utf-8"))
@@ -504,6 +602,16 @@ def main() -> int:
             "path": str(args.termbase),
             "sha256": sha256_file(args.termbase),
         },
+        **(
+            {
+                "agrovoc": {
+                    "path": str(args.agrovoc),
+                    "sha256": sha256_file(args.agrovoc),
+                }
+            }
+            if args.agrovoc is not None
+            else {}
+        ),
         "evaluation_config": {
             "path": str(args.evaluation_config),
             "sha256": sha256_file(args.evaluation_config),

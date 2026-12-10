@@ -42,6 +42,16 @@
       },
       "redistribution": "The downloaded thesaurus and extracted term strings remain ignored and are not redistributed."
     },
+    "agrovoc_core_2026_12_04": {
+      "official_page": "https://aims.fao.org/standards/agrovoc/access-agrovoc",
+      "release_page": "https://www.fao.org/agrovoc/releases",
+      "url": "https://agrovoc.fao.org/latestAgrovoc/agrovoc_core.nt.zip",
+      "sha256": "d0e1f4607b400c4fed0342ac4c32b4b7023c69dd3b6002b1ce78e6571c712382",
+      "archive_member": "agrovoc_core.nt",
+      "selected_languages": ["en", "es", "ru", "zh"],
+      "license_and_terms": "English, Spanish, Russian, and Chinese AGROVOC content is licensed under CC BY IGO 3.0; attribution terms apply separately from the Apache-2.0 code license.",
+      "redistribution": "The downloaded archive, extracted preferred terms, and derived term strings remain ignored and are not redistributed."
+    },
     "wikimedia_content_translation_2026_12_04": {
       "official_page": "https://dumps.wikimedia.org/other/contenttranslation/20261204/",
       "corpus_information": "https://opus.nlpl.eu/datasets/wikimedia",
