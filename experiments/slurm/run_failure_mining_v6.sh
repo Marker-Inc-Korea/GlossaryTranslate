@@ -16,9 +16,9 @@ PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
 MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
 PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_plan_v6.json"
 ROOT="$PROJECT_DIR/results/contextual-dora-failure-mined-v6"
-INPUT="$ROOT/mining/input.jsonl"
-INPUT_MANIFEST="$ROOT/mining/manifest.json"
-MODEL_DIR="$ROOT/mining/$MODEL_KEY"
+INPUT="$ROOT/mining-floor300/input.jsonl"
+INPUT_MANIFEST="$ROOT/mining-floor300/manifest.json"
+MODEL_DIR="$ROOT/mining-floor300/models/$MODEL_KEY"
 PREDICTIONS="$MODEL_DIR/base.predictions.jsonl"
 PREDICTION_MANIFEST="$MODEL_DIR/base.predictions.manifest.json"
 ALL_PAIRS="$MODEL_DIR/all_pairs.jsonl"
@@ -52,7 +52,7 @@ manifest = json.loads(Path(sys.argv[3]).read_text(encoding="utf-8"))
 digest = hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()
 assert digest == manifest["outputs"]["input"]["sha256"]
 assert manifest["semantic_difficulty_used"] is False
-assert manifest["coverage_filter"]["minimum_reference_documents"] == plan["corpus_audit"]["minimum_reference_documents"]
+assert manifest["coverage_filter"]["minimum_reference_documents"] == plan["corpus_audit"]["base_mining_minimum_reference_documents"]
 assert manifest["probes"]["required_documents_per_pair"] == plan["corpus_audit"]["probe_documents_per_pair"]
 assert manifest["probes"]["pair_document_probes"] == 10 * manifest["coverage_filter"]["eligible_pairs"]
 print("FAILURE_MINING_V6_INPUT=PASS", manifest["coverage_filter"]["eligible_pairs"], flush=True)

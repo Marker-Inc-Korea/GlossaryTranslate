@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "git_commit": "6fffe074a49aed5a424315941725011eae3800e0",
+  "slurm": {
+    "audit_job_id": "16283",
+    "state": "COMPLETED",
+    "elapsed": "01:54:28",
+    "max_rss_kib": 11004776,
+    "exit_code": "0:0"
+  },
+  "audit": {
+    "aligned_rows": 11365709,
+    "merged_directional_pairs": 173524,
+    "pairs_with_reference_matches": 32217,
+    "source_pair_counts": {
+      "agrovoc": 168258,
+      "un_thesaurus": 6161
+    },
+    "summary": {
+      "path": "results/contextual-dora-term-scale-audit-v6/full-un-coverage-summary.json",
+      "sha256": "d7b6b79393b0e3dd7d5b1915eb82e2431fdd80d113cad38f16e939fdb33507aa"
+    },
+    "inventory_sha256": "be5110906839d54845e781db19078cfe39262bdd13e7d119c03cffd3a2c2798d",
+    "coverage_sha256": "7861a755aecea6ace5cab971f07d5ce7b588e39ce2dcd0c81851a4e851277c5e",
+    "probe_candidates_sha256": "b01361814f34227c1d623e98dcd8d3d00e037a64afd36b0109e7dad2509c5aae"
+  },
+  "preserved_75_document_input": {
+    "eligible_pairs": 7658,
+    "pair_document_probes": 76580,
+    "input_rows": 75954,
+    "documents": 9271,
+    "manifest_sha256": "aadf864195994048b099b55882cd2a65c5eee482b5e9ae15d515fd461e13df2a",
+    "input_sha256": "d9ef8ded4a2c72ead638202847aae9b415a03be616e90258d88490bb78e64df7"
+  },
+  "operational_300_document_input": {
+    "role": "base-model evidence sufficiency only; not a semantic difficulty score or ranking",
+    "eligible_pairs": 4016,
+    "pair_document_probes": 40160,
+    "input_rows": 39867,
+    "documents": 8504,
+    "directions": {
+      "English->Russian": 7192,
+      "English->Simplified Chinese": 11488,
+      "English->Spanish": 9776,
+      "Simplified Chinese->English": 11411
+    },
+    "manifest": {
+      "path": "results/contextual-dora-failure-mined-v6/mining-floor300/manifest.json",
+      "sha256": "6d77a0ac877cb8894bed7704012875915fae29a9324c9db6394d2515b1ffc50c"
+    },
+    "input_sha256": "f50fa8aa99b0363387178734806aeedcaeeaebe950e51228403f9f8df9025141",
+    "eligible_pairs_sha256": "994552827adab239a9c0f59c80d3d2dc328fc339dd4537e71dab5e84b1835ffe",
+    "mining_documents_sha256": "a82563e0262cdc38cb19f6687850eee9c4fd5a13e9a2acdc099619c68851d210"
+  },
+  "floor_choice": {
+    "target_shared_pairs": 500,
+    "semantic_rule_unchanged": "expected target absent from each base no-term output in at least 4 of 10 documents",
+    "historical_joint_eligibility_at_300_documents": {
+      "candidates": 614,
+      "eligible": 142,
+      "rate": 0.2313
+    },
+    "projected_eligible_at_historical_rate": 929,
+    "minimum_rate_needed_for_500": 0.1245,
+    "reason": "The 300-document floor remains above target even if joint eligibility falls to almost half the historical rate; the 500-document floor does not provide the same margin."
+  },
+  "selection_difficulty_uses_frequency_or_token_saving": false,
+  "raw_terms_or_parallel_text_committed": false
+}

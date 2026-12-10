@@ -166,6 +166,16 @@ than relaxing it automatically. The first work is a CPU full-corpus data audit a
 separate two-GPU Qwen4 compatibility check; no v6 performance result exists yet. See
 `experiments/contextual_dora/failure_mined_plan_v6.json`.
 
+The v6 full-corpus CPU audit is complete. It checked 173,524 merged directional
+pairs, found 32,217 with reference matches, and retained 7,658 at the preserved
+75-document audit floor. That broad input would require 75,954 base translations.
+For operational base mining, a separately recorded 300-document evidence floor keeps
+4,016 candidates and 39,867 merged input rows. On the completed predecessor results,
+the same floor retained a 23.1% joint 4-of-10 eligibility rate; v6 needs only 12.45%
+to reach 500 pairs. This floor controls evidence volume only and does not classify or
+rank semantic difficulty. Exact hashes and job evidence are in
+`experiments/contextual_dora/failure_mining_input_v6.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0

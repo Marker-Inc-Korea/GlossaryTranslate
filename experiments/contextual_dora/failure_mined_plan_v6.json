@@ -42,10 +42,11 @@
   "corpus_audit": {
     "source": "United Nations Parallel Corpus v1.0 six-way",
     "expected_aligned_rows": 11365709,
-    "minimum_reference_documents": 75,
+    "audit_minimum_reference_documents": 75,
+    "base_mining_minimum_reference_documents": 300,
     "probe_documents_per_pair": 10,
     "probe_seed": "full-un-failure-mining-v6-qwen4-gemma4",
-    "coverage_role": "candidate evidence sufficiency only; it does not classify or rank term difficulty",
+    "coverage_role": "candidate evidence sufficiency only; the 75-document audit is preserved and the 300-document base-mining floor reduces inference while retaining 4,016 candidates; neither classifies or ranks term difficulty",
     "fixed_evaluation_sources_excluded": true
   },
   "semantic_selection": {
@@ -96,6 +97,7 @@
     "gpu_policy": "Slurm only; scheduler-selected RTX PRO 6000 devices, including physical device 0 when assigned",
     "qwen4_compatibility_script": "experiments/slurm/run_qwen4_compatibility_v6.sbatch",
     "data_preparation_script": "experiments/slurm/run_term_data_preparation_v6.sbatch",
+    "base_mining_input_result": "experiments/contextual_dora/failure_mining_input_v6.json",
     "ignored_audit_root": "results/contextual-dora-term-scale-audit-v6",
     "ignored_run_root": "results/contextual-dora-failure-mined-v6",
     "commit_before_gpu_submission": true,

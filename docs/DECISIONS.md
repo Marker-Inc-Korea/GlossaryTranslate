@@ -669,6 +669,16 @@ so the v6 expansion uses the same pinned model repository's documented
 fill them with their reserved placeholders first and require real new-token IDs to
 begin at 248,320. A CPU round-trip must prove standalone, sentence-context, chat-
 template, save, and reload behavior before training.
+
+**Completed input audit:** CPU Slurm job `16283` scanned all 11,365,709 alignments
+and found 7,658 candidates at the preserved 75-document audit floor, which would
+require 75,954 base translations. Use a separate 300-document operational evidence
+floor for base mining: it keeps 4,016 candidates and 39,867 merged input rows. In the
+completed predecessor evidence, this floor retained 142 of 614 pairs at the same
+joint 4-of-10 rule (23.1%); v6 needs 12.45% to obtain 500 of 4,016. This is a
+pre-inference resource decision with a large shortfall margin, not a term-difficulty
+score. Preserve the 75-document artifacts and exact hashes in
+`experiments/contextual_dora/failure_mining_input_v6.json`.
 The declaration and first entry points are
 `experiments/contextual_dora/failure_mined_plan_v6.json`,
 `experiments/slurm/run_term_data_preparation_v6.sbatch`, and

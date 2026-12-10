@@ -12,8 +12,8 @@ set -euo pipefail
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.venv/bin/python}"
 ROOT="$PROJECT_DIR/results/contextual-dora-failure-mined-v6"
-QWEN="$ROOT/mining/qwen4-35b-a3b"
-GEMMA="$ROOT/mining/gemma4-31b"
+QWEN="$ROOT/mining-floor300/models/qwen4-35b-a3b"
+GEMMA="$ROOT/mining-floor300/models/gemma4-31b"
 SELECTION="$ROOT/selection/shared-500-pairs.jsonl"
 MANIFEST="$ROOT/selection/shared-500-pairs.manifest.json"
 GRID="$ROOT/selection/joint-criterion-grid.json"
