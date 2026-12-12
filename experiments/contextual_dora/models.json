@@ -16,6 +16,7 @@
       "license": "Apache-2.0",
       "gpu_count": 2,
       "device_map": "balanced",
+      "stage_cuda_peer_copies": true,
       "tokenizer_subfolder": "tokenizer-compat"
     },
     "gemma4-31b": {

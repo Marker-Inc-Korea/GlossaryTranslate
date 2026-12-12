@@ -71,6 +71,52 @@ def git_state(root: Path) -> dict[str, Any]:
     return {"commit": commit, "tracked_tree_dirty": bool(tracked_status)}
 
 
+def install_cuda_peer_staging(torch: Any) -> None:
+    """Stage cross-GPU Accelerate transfers through host memory.
+
+    The current RTX PRO 6000 node advertises CUDA peer access, but direct peer copies
+    return corrupted tensors. Accelerate resolves ``send_to_device`` from both its
+    hooks and operations modules, so both references must use the same recursive
+    wrapper.
+    """
+    import accelerate.hooks as accelerate_hooks
+    import accelerate.utils.operations as accelerate_operations
+
+    if getattr(accelerate_operations.send_to_device, "_glossaryrag_peer_staging", False):
+        accelerate_hooks.send_to_device = accelerate_operations.send_to_device
+        return
+
+    original = accelerate_operations.send_to_device
+
+    def staged_send_to_device(tensor, device, non_blocking=False, skip_keys=None):
+        if torch.is_tensor(tensor):
+            if isinstance(device, int):
+                target = torch.device(f"cuda:{device}")
+            else:
+                try:
+                    target = torch.device(device)
+                except (TypeError, RuntimeError):
+                    target = None
+            source = tensor.device
+            if (
+                target is not None
+                and source.type == "cuda"
+                and target.type == "cuda"
+                and source.index != target.index
+            ):
+                return tensor.to("cpu", non_blocking=False).to(target, non_blocking=False)
+        return original(
+            tensor,
+            device,
+            non_blocking=non_blocking,
+            skip_keys=skip_keys,
+        )
+
+    staged_send_to_device._glossaryrag_peer_staging = True
+    accelerate_operations.send_to_device = staged_send_to_device
+    accelerate_hooks.send_to_device = staged_send_to_device
+
+
 def load_model_and_tokenizer(
     spec: Mapping[str, Any],
     *,
@@ -97,6 +143,8 @@ def load_model_and_tokenizer(
         spec["model_id"],
         **tokenizer_kwargs,
     )
+    if gpu_count > 1 and bool(spec.get("stage_cuda_peer_copies", False)):
+        install_cuda_peer_staging(torch)
     kwargs = {
         "revision": spec["revision"],
         "cache_dir": cache,

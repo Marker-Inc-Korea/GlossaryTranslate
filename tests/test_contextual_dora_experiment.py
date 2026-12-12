@@ -76,6 +76,7 @@ from experiments.contextual_dora.failure_mining import (
 )
 from experiments.contextual_dora.modeling import (
     attention_target_names,
+    install_cuda_peer_staging,
     load_model_and_tokenizer,
     load_model_spec,
     token_training_config,
@@ -2307,6 +2308,7 @@ def test_model_matrix_pins_qwen4_and_gemma4_revisions() -> None:
     assert qwen["model_id"] == "Qwen/Qwen4-35B-A3B"
     assert qwen["gpu_count"] == 2
     assert qwen["device_map"] == "balanced"
+    assert qwen["stage_cuda_peer_copies"] is True
     assert qwen["tokenizer_subfolder"] == "tokenizer-compat"
     assert gemma["model_id"] == "google/gemma-4-31B-it"
     assert len(qwen["revision"]) == len(gemma["revision"]) == 40
@@ -2359,6 +2361,67 @@ def test_model_loading_disables_optional_hub_kernels_by_default() -> None:
 
     assert calls["model"][1]["attn_implementation"] == "sdpa"
     assert calls["model"][1]["use_kernels"] is False
+
+
+def test_cuda_peer_staging_routes_cross_gpu_tensors_through_cpu(monkeypatch) -> None:
+    import types
+
+    class FakeDevice:
+        def __init__(self, value):
+            text = f"cuda:{value}" if isinstance(value, int) else str(value)
+            self.type, _, index = text.partition(":")
+            self.index = int(index) if index else None
+
+        def __str__(self):
+            return self.type if self.index is None else f"{self.type}:{self.index}"
+
+    class FakeTensor:
+        def __init__(self, device, transfers=()):
+            self.device = FakeDevice(device)
+            self.transfers = transfers
+
+        def to(self, device, non_blocking=False):
+            target = FakeDevice(device)
+            return FakeTensor(target, self.transfers + (str(target),))
+
+    class FakeTorch:
+        @staticmethod
+        def is_tensor(value):
+            return isinstance(value, FakeTensor)
+
+        device = FakeDevice
+
+    operations = types.ModuleType("accelerate.utils.operations")
+    hooks = types.ModuleType("accelerate.hooks")
+    utils = types.ModuleType("accelerate.utils")
+    accelerate = types.ModuleType("accelerate")
+
+    def original_send_to_device(tensor, device, non_blocking=False, skip_keys=None):
+        if isinstance(tensor, tuple):
+            return tuple(
+                operations.send_to_device(value, device, non_blocking, skip_keys)
+                for value in tensor
+            )
+        if FakeTorch.is_tensor(tensor):
+            return tensor.to(device, non_blocking=non_blocking)
+        return tensor
+
+    operations.send_to_device = original_send_to_device
+    hooks.send_to_device = original_send_to_device
+    utils.operations = operations
+    accelerate.hooks = hooks
+    accelerate.utils = utils
+    monkeypatch.setitem(sys.modules, "accelerate", accelerate)
+    monkeypatch.setitem(sys.modules, "accelerate.hooks", hooks)
+    monkeypatch.setitem(sys.modules, "accelerate.utils", utils)
+    monkeypatch.setitem(sys.modules, "accelerate.utils.operations", operations)
+
+    install_cuda_peer_staging(FakeTorch())
+    result = hooks.send_to_device((FakeTensor("cuda:0"),), 1)[0]
+
+    assert result.device.type == "cuda"
+    assert result.device.index == 1
+    assert result.transfers == ("cpu", "cuda:1")
 
 
 def test_candidate_encoding_ids_accepts_hf_lists_and_tokenizers_encodings() -> None:
