@@ -76,6 +76,7 @@ from experiments.contextual_dora.failure_mining import (
 )
 from experiments.contextual_dora.modeling import (
     attention_target_names,
+    load_model_and_tokenizer,
     load_model_spec,
     token_training_config,
     tokenizer_effective_vocab_size,
@@ -2309,6 +2310,55 @@ def test_model_matrix_pins_qwen4_and_gemma4_revisions() -> None:
     assert qwen["tokenizer_subfolder"] == "tokenizer-compat"
     assert gemma["model_id"] == "google/gemma-4-31B-it"
     assert len(qwen["revision"]) == len(gemma["revision"]) == 40
+
+
+def test_model_loading_disables_optional_hub_kernels_by_default() -> None:
+    calls = {}
+
+    class FakeCuda:
+        @staticmethod
+        def device_count() -> int:
+            return 1
+
+    class FakeTorch:
+        bfloat16 = "bfloat16"
+        cuda = FakeCuda()
+
+    class FakeTokenizer:
+        @classmethod
+        def from_pretrained(cls, model_id, **kwargs):
+            calls["tokenizer"] = (model_id, kwargs)
+            return object()
+
+    class FakeModel:
+        config = type("Config", (), {"_commit_hash": "a" * 40})()
+
+    class FakeModelLoader:
+        @classmethod
+        def from_pretrained(cls, model_id, **kwargs):
+            calls["model"] = (model_id, kwargs)
+            return FakeModel()
+
+    class FakeTransformers:
+        AutoTokenizer = FakeTokenizer
+        AutoModelForCausalLM = FakeModelLoader
+        AutoModelForMultimodalLM = FakeModelLoader
+
+    load_model_and_tokenizer(
+        {
+            "model_id": "example/model",
+            "revision": "a" * 40,
+            "auto_class": "causal_lm",
+            "gpu_count": 1,
+            "device_map": {"": 0},
+        },
+        torch=FakeTorch(),
+        transformers=FakeTransformers(),
+        cache_dir=None,
+    )
+
+    assert calls["model"][1]["attn_implementation"] == "sdpa"
+    assert calls["model"][1]["use_kernels"] is False
 
 
 def test_candidate_encoding_ids_accepts_hf_lists_and_tokenizers_encodings() -> None:

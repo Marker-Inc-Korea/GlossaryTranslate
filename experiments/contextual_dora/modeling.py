@@ -104,6 +104,7 @@ def load_model_and_tokenizer(
         "low_cpu_mem_usage": True,
         "device_map": spec.get("device_map", {"": 0}),
         "attn_implementation": "sdpa",
+        "use_kernels": bool(spec.get("use_kernels", False)),
     }
     if gpu_count > 1:
         kwargs["max_memory"] = {
