@@ -154,6 +154,7 @@ prepare_model() {
     --pilot-min-contexts-per-token 20 \
     --pilot-min-contexts-per-pair 20 \
     --include-all-focused-contexts \
+    --max-combined-characters 1200 \
     --seed 17
 
   "$PYTHON" -m experiments.contextual_dora.validate_scaled_inputs \

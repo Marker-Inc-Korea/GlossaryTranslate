@@ -75,6 +75,14 @@ def _parser() -> argparse.ArgumentParser:
             "row has no shared newly added token; DoRA still learns from it"
         ),
     )
+    parser.add_argument(
+        "--max-combined-characters",
+        type=int,
+        help=(
+            "Exclude SFT rows whose source and target character counts exceed "
+            "this shared model-independent limit"
+        ),
+    )
     parser.add_argument("--seed", type=int, default=17)
     return parser
 
@@ -142,6 +150,18 @@ def _annotation_tokens(
         if (normalized := normalize_text(str(value))) in lookup
     }
     return sorted(matched)
+
+
+def _within_combined_character_limit(
+    row: Mapping[str, Any], maximum: int | None
+) -> bool:
+    if maximum is None:
+        return True
+    if maximum < 1:
+        raise ValueError("maximum combined characters must be positive")
+    source = str(row.get("source") or "")
+    target = str(row.get("target") or row.get("reference") or "")
+    return len(source) + len(target) <= maximum
 
 
 def _sft_payload(
@@ -423,6 +443,7 @@ def build_failure_sft(
     pilot_min_contexts_per_token: int = 1,
     pilot_min_contexts_per_pair: int = 0,
     include_all_focused_contexts: bool = False,
+    max_combined_characters: int | None = None,
 ) -> list[dict[str, Any]]:
     if stage1_rows < len(tokens) or stage2_rows < 1 or validation_count < len(tokens):
         raise ValueError("declared stage sizes cannot cover the complete token tier")
@@ -431,6 +452,8 @@ def build_failure_sft(
     contextual = []
     used_bilingual = set()
     for row in focused_train:
+        if not _within_combined_character_limit(row, max_combined_characters):
+            continue
         matched = _annotation_tokens(row, lookup)
         if not matched and not include_all_focused_contexts:
             continue
@@ -478,6 +501,8 @@ def build_failure_sft(
         target = str(row.get("target") or row.get("reference") or "")
         if not source or not target:
             raise ValueError("replay row has an empty source or target")
+        if not _within_combined_character_limit(row, max_combined_characters):
+            continue
         source_hash = text_fingerprint(source)
         target_hash = text_fingerprint(target)
         if source_hash in fixed_evaluation_hashes:
@@ -514,6 +539,8 @@ def build_failure_sft(
 
     validation = []
     for row in validation_rows:
+        if not _within_combined_character_limit(row, max_combined_characters):
+            continue
         matched = _annotation_tokens(row, lookup)
         if matched:
             validation.append(_sft_payload(row, matched, stage="validation"))
@@ -604,6 +631,7 @@ def main() -> int:
         pilot_min_contexts_per_token=args.pilot_min_contexts_per_token,
         pilot_min_contexts_per_pair=args.pilot_min_contexts_per_pair,
         include_all_focused_contexts=args.include_all_focused_contexts,
+        max_combined_characters=args.max_combined_characters,
     )
     write_jsonl(args.output, rows)
 
@@ -716,6 +744,7 @@ def main() -> int:
         "pilot_prefix": pilot_prefix,
         "assistant_only_loss": True,
         "all_focused_contexts_eligible_for_stage1": args.include_all_focused_contexts,
+        "max_combined_characters": args.max_combined_characters,
         "evaluation_overlap_count": 0,
         "document_overlap_count": 0,
         "tier": {"path": str(args.tier), "sha256": tier_sha256},

@@ -18,7 +18,10 @@ from experiments.contextual_dora.audit_full_un_terms import (
 from experiments.contextual_dora.build_failure_expansion_plan import (
     build_expansion_plan,
 )
-from experiments.contextual_dora.build_failure_sft import build_failure_sft
+from experiments.contextual_dora.build_failure_sft import (
+    _within_combined_character_limit,
+    build_failure_sft,
+)
 from experiments.contextual_dora.build_full_failure_mining_input import (
     build_failure_mining_input,
 )
@@ -146,6 +149,17 @@ def _failure_sft_context(
     }
 
 
+def test_failure_sft_shared_character_limit_excludes_long_rows() -> None:
+    assert _within_combined_character_limit(
+        {"source": "short", "target": "row"}, 8
+    )
+    assert not _within_combined_character_limit(
+        {"source": "too long", "target": "row"}, 8
+    )
+    with pytest.raises(ValueError, match="must be positive"):
+        _within_combined_character_limit({"source": "a", "target": "b"}, 0)
+
+
 def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
     focused_train = [
         _failure_sft_context(
@@ -166,6 +180,15 @@ def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
             "Beta",
             "Beta",
         ),
+        _failure_sft_context(
+            "train-too-long",
+            "train",
+            "doc-c",
+            f"Alpha {'x' * 100}",
+            "Alfa aparece.",
+            "Alpha",
+            "Alfa",
+        ),
     ]
     validation = [
         _failure_sft_context(
@@ -185,6 +208,15 @@ def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
             "Beta validación.",
             "Beta",
             "Beta",
+        ),
+        _failure_sft_context(
+            "val-too-long",
+            "validation",
+            "doc-v3",
+            f"Alpha {'x' * 100}",
+            "Alfa validación.",
+            "Alpha",
+            "Alfa",
         ),
     ]
     replay = [
@@ -215,6 +247,15 @@ def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
             "source": "This row must not be replayed.",
             "target": "Esta fila no debe usarse.",
         },
+        {
+            "id": "replay-too-long",
+            "split": "train",
+            "document_id": "doc-c",
+            "source_lang": "English",
+            "target_lang": "Spanish",
+            "source": "x" * 100,
+            "target": "Una oración general.",
+        },
     ]
     rows = build_failure_sft(
         focused_train,
@@ -226,6 +267,7 @@ def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
         validation_count=2,
         fixed_evaluation_hashes=set(),
         seed=17,
+        max_combined_characters=80,
     )
     assert [row["stage"] for row in rows].count("contextual") == 2
     assert [row["stage"] for row in rows].count("general_replay") == 2
@@ -234,6 +276,7 @@ def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
         "doc-a",
         "doc-b",
     }
+    assert not any(row["id"].endswith("too-long") for row in rows)
 
 
 def test_build_failure_sft_can_keep_all_shared_selected_term_contexts() -> None:

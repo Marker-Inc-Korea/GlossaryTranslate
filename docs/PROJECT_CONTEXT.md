@@ -197,7 +197,13 @@ a Unicode presentation-form ligature that the casefold matcher accepted but the
 observed-surface extractor could not map. Its partial outputs remain preserved
 separately. The extractor now maps a casefolded match span back to the exact observed
 source characters without changing model input text. No v6 adaptation result exists
-yet.
+yet. The completed rerun produced byte-identical model data with 1,940,292 train,
+227,551 validation, and 195,270 test rows; all 500 pairs are train-ready. The first
+input-preparation job then stopped because one Gemma-rendered SFT row had 2,057 tokens
+against the fixed 2,048-token training limit. The shared SFT builder now excludes
+source-plus-target rows over 1,200 characters before deterministic ordering and
+backfill, keeping both models' SFT bytes identical rather than truncating one model's
+input independently.
 
 ## Public data and licenses
 

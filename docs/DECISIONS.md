@@ -785,3 +785,13 @@ but a plain case-insensitive regular expression cannot recover from the original
 text. Map matched casefold spans back to their exact observed character spans so
 annotations remain literal tokenizer surfaces; do not compatibility-normalize model
 input or alter semantic pair eligibility.
+
+**Shared sequence-length remedy:** The completed expansion contains 1,940,292 train,
+227,551 validation, and 195,270 test rows per model, with all 500 pairs train-ready
+and byte-identical outputs. Preserve the first failed input-preparation attempt: a
+Gemma-rendered row had 2,057 tokens against the fixed 2,048-token training limit.
+Do not raise the training limit or truncate model inputs. Before deterministic SFT
+ordering and backfill, apply one shared model-independent source-plus-target limit of
+1,200 characters. Keep the declared 302,774 contextual, 128,106 replay, and 4,500
+validation row counts, then require both tokenizers to pass the exact 2,048-token
+preflight on the resulting byte-identical SFT.
