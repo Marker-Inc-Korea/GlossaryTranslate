@@ -45,6 +45,11 @@ def _parser() -> argparse.ArgumentParser:
         )
     parser.add_argument("--minimum-failed-documents", type=int, default=4)
     parser.add_argument("--selected-pairs", type=int, default=340)
+    parser.add_argument(
+        "--eligible-pairs",
+        type=Path,
+        help="Optional evidence-supported pair inventory applied before selection",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     return parser
@@ -228,6 +233,32 @@ def main() -> int:
         )
         for model_key in model_keys
     }
+    eligibility_filter = None
+    if args.eligible_pairs is not None:
+        eligible_ids = [
+            str(row.get("pair_id") or "") for row in read_jsonl(args.eligible_pairs)
+        ]
+        if not eligible_ids or any(not pair_id for pair_id in eligible_ids):
+            raise SystemExit("eligible-pairs requires non-empty pair IDs")
+        if len(eligible_ids) != len(set(eligible_ids)):
+            raise SystemExit("eligible-pairs contains duplicate pair IDs")
+        missing = {
+            model_key: sorted(set(eligible_ids) - set(model_rows[model_key]))
+            for model_key in model_keys
+        }
+        if any(missing.values()):
+            raise SystemExit(f"eligible pairs are missing from model results: {missing}")
+        model_rows = {
+            model_key: {
+                pair_id: rows[pair_id] for pair_id in eligible_ids
+            }
+            for model_key, rows in model_rows.items()
+        }
+        eligibility_filter = {
+            "path": str(args.eligible_pairs),
+            "sha256": sha256_file(args.eligible_pairs),
+            "pairs": len(eligible_ids),
+        }
     selected, stats = select_joint_failures(
         model_rows,
         minimum_failed_documents=args.minimum_failed_documents,
@@ -265,6 +296,7 @@ def main() -> int:
             }
             for model_key in model_keys
         },
+        "eligibility_filter": eligibility_filter,
         "counts": stats,
         "output": {
             "path": str(args.output),

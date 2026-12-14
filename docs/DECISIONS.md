@@ -753,8 +753,12 @@ documents. This expands the pool from 4,016 to 4,429 pairs and the merged input 
 reusable because their model revision, decoding, prompt text, languages, and domain
 are unchanged; only 4,104 new rows per model require inference. Re-annotate reused
 rows from the complete 250-document input before scoring so newly eligible pairs on
-an existing probe row are included. Stop if the expanded pool still has fewer than
-500 joint 4-of-10 pairs.
+an existing probe row are included. After scoring, test 300, 295, 290, and subsequent
+five-document steps down to 250, then choose the highest floor that still retains at
+least 500 joint 4-of-10 pairs. Thus, if 270 documents are sufficient, candidates supported by only
+250--269 documents are not selected. Document support remains an evidence filter and
+does not rank semantic difficulty. Stop if the complete 250-document pool still has
+fewer than 500 joint 4-of-10 pairs.
 
 **Fast adaptation decision:** Run Gemma4 first. Qwen4 mining demonstrated that its
 current compatible runtime falls back to slower reference kernels and stages cross-

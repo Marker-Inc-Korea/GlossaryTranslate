@@ -67,6 +67,7 @@
       "new_predictions_per_model": 4104,
       "difficulty_rule_changed": false
     },
+    "final_evidence_floor_rule": "After scoring the complete 250-document pool, test 300, 295, 290, and subsequent five-document steps down to 250, then use the highest floor that retains at least 500 joint 4-of-10 pairs; document frequency remains an evidence filter and never ranks semantic difficulty.",
     "target_shared_pairs": 500,
     "ranking_after_eligibility": [
       "joint minimum failed documents descending",
@@ -75,7 +76,7 @@
       "pair_id ascending"
     ],
     "same_pairs_and_context_data_for_both_models": true,
-    "insufficient_count_policy": "The completed 300-document grid was reported by the stopped job. Lower only the candidate evidence floor to 250 documents, reuse byte-equivalent deterministic no-term predictions, and keep the 4-of-10 semantic rule unchanged. Stop if the expanded pool still yields fewer than 500 pairs."
+    "insufficient_count_policy": "The completed 300-document grid was reported by the stopped job. Mine through the 250-document evidence floor, reuse byte-equivalent deterministic no-term predictions, keep the 4-of-10 semantic rule unchanged, and select the highest support floor that still retains 500 hard pairs. Stop if the 250-document pool still yields fewer than 500 pairs."
   },
   "data_and_training_order": {
     "sequence": [

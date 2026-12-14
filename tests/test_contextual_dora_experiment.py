@@ -104,6 +104,9 @@ from experiments.contextual_dora.select_joint_failures import (
     MODEL_KEYS,
     select_joint_failures,
 )
+from experiments.contextual_dora.select_joint_failures import (
+    main as select_joint_failures_main,
+)
 from experiments.contextual_dora.select_training_prefix import minimum_coverage_prefix
 from experiments.contextual_dora.select_training_tier import select_training_tier
 from experiments.contextual_dora.train import (
@@ -348,6 +351,70 @@ def test_joint_failure_selection_requires_both_models_and_ranks_deterministicall
     }
     assert stats["jointly_eligible_pairs"] == 3
     assert stats["selected_pairs"] == 2
+
+
+def test_joint_failure_selection_filters_to_evidence_supported_pairs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_keys = ("qwen4-35b-a3b", "gemma4-31b")
+    arguments = ["select_joint_failures"]
+    for model_key in model_keys:
+        all_pairs = tmp_path / f"{model_key}.jsonl"
+        all_pairs.write_text(
+            "".join(
+                json.dumps(_joint_failure_row(pair_number, failures)) + "\n"
+                for pair_number, failures in ((1, 8), (2, 7))
+            ),
+            encoding="utf-8",
+        )
+        manifest = tmp_path / f"{model_key}.manifest.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "outputs": {"all_pairs": {"sha256": sha256_file(all_pairs)}},
+                    "uses_frequency_or_token_saving_score": False,
+                    "min_scorable_documents": 10,
+                    "counts": {"scored_pairs": 2},
+                }
+            ),
+            encoding="utf-8",
+        )
+        arguments.extend(
+            (
+                "--model-key",
+                model_key,
+                f"--{model_key}-all-pairs",
+                str(all_pairs),
+                f"--{model_key}-selection-manifest",
+                str(manifest),
+            )
+        )
+
+    eligible = tmp_path / "eligible.jsonl"
+    eligible.write_text('{"pair_id": "pair-002"}\n', encoding="utf-8")
+    output = tmp_path / "selected.jsonl"
+    manifest = tmp_path / "selected.manifest.json"
+    arguments.extend(
+        (
+            "--eligible-pairs",
+            str(eligible),
+            "--minimum-failed-documents",
+            "4",
+            "--selected-pairs",
+            "1",
+            "--output",
+            str(output),
+            "--manifest",
+            str(manifest),
+        )
+    )
+    monkeypatch.setattr(sys, "argv", arguments)
+
+    assert select_joint_failures_main() == 0
+    assert [row["pair_id"] for row in read_jsonl(output)] == ["pair-002"]
+    selection = json.loads(manifest.read_text(encoding="utf-8"))
+    assert selection["eligibility_filter"]["pairs"] == 1
+    assert selection["counts"]["scored_pairs"] == 1
 
 
 def test_minimum_coverage_prefix_uses_shortest_bounded_contextual_prefix() -> None:

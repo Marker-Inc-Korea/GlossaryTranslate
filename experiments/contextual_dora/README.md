@@ -360,7 +360,9 @@ observed joint grid contains 483 pairs at 4-of-10. The successor keeps that sema
 rule unchanged and lowers only the candidate evidence floor to 250 documents,
 yielding 4,429 candidates and 43,971 input rows. Exact prompt-equivalence checks
 permit reuse of the original 39,867 predictions, so each model infers only 4,104 new
-rows before the complete input is rescored.
+rows before the complete input is rescored. Selection then tests five-document steps
+from 300 down to 250 and uses the highest floor that retains 500 joint 4-of-10 pairs, so
+lower-support candidates are excluded whenever a higher floor is sufficient.
 
 The floor-250 incremental Gemma and Qwen4 mining jobs, selection, context expansion,
 and input preparation continue through predeclared Slurm dependencies. The fast path

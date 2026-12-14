@@ -183,8 +183,10 @@ the user chose to keep the 4-of-10 semantic rule and lower only the candidate ev
 floor to 250 documents. This retains 4,429 candidates and 43,971 merged rows. Exact
 prompt equivalence permits reuse of all 39,867 completed predictions; each model must
 infer only 4,104 new rows before rescoring. If the unchanged rule yields 500 pairs,
-context expansion and byte-identical input preparation continue automatically. The
-first adaptation is Gemma4 on the shortest contextual prefix that exposes all 500
+the final set tests five-document steps from 300 down to 250 and uses the highest
+floor that still retains 500 joint hard pairs; lower-support candidates are discarded when not
+needed. Context expansion and byte-identical input preparation then continue
+automatically. The first adaptation is Gemma4 on the shortest contextual prefix that exposes all 500
 semantic pairs and every selected token surface at least twenty times, followed by
 2,000 replay rows. Qwen4 and the complete 302,774 + 128,106 SFT remain available for
 a later full-scale run. No v6 adaptation result exists yet.
