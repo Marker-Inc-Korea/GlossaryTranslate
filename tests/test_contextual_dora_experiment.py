@@ -904,6 +904,10 @@ def test_expanded_annotation_preserves_observed_token_casing() -> None:
     assert _matched_surface("The Central Bank responded.", "central bank") == "Central Bank"
 
 
+def test_expanded_annotation_maps_casefolded_ligature_to_observed_span() -> None:
+    assert _matched_surface("No serious conﬂicts remain.", "conflicts") == "conﬂicts"
+
+
 def _context(
     row_id: str,
     document_id: str,

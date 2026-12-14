@@ -72,22 +72,19 @@ def _literal_pattern(value: str) -> re.Pattern[str]:
 
 def _matched_surface(text: str, value: str) -> str:
     """Return the exact observed casing that the added tokenizer token can match."""
-    normalized = normalize_text(value)
-    prefix = (
-        r"(?<![A-Za-z0-9])"
-        if normalized[0].isascii() and normalized[0].isalnum()
-        else ""
-    )
-    suffix = (
-        r"(?![A-Za-z0-9])"
-        if normalized[-1].isascii() and normalized[-1].isalnum()
-        else ""
-    )
-    pattern = re.compile(prefix + re.escape(normalized) + suffix, flags=re.IGNORECASE)
-    match = pattern.search(text)
+    normalized_text = normalize_text(text)
+    folded_parts: list[str] = []
+    source_indexes: list[int] = []
+    for index, character in enumerate(normalized_text):
+        folded = character.casefold()
+        folded_parts.append(folded)
+        source_indexes.extend([index] * len(folded))
+    match = _literal_pattern(value).search("".join(folded_parts))
     if match is None:
         raise ValueError("selected canonical term is absent from a matched context")
-    return normalize_text(match.group(0))
+    start = source_indexes[match.start()]
+    end = source_indexes[match.end() - 1] + 1
+    return normalize_text(normalized_text[start:end])
 
 
 def _source_union_pattern(values: list[str]) -> re.Pattern[str]:

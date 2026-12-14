@@ -189,7 +189,15 @@ needed. Context expansion and byte-identical input preparation then continue
 automatically. The first adaptation is Gemma4 on the shortest contextual prefix that exposes all 500
 semantic pairs and every selected token surface at least twenty times, followed by
 2,000 replay rows. Qwen4 and the complete 302,774 + 128,106 SFT remain available for
-a later full-scale run. No v6 adaptation result exists yet.
+a later full-scale run. Both floor-250 mining runs are now complete. The unchanged
+joint 4-of-10 rule retained 562 pairs across the complete pool; five-document evidence
+steps selected 285 documents as the highest floor with at least 500 pairs, retaining
+502 before the strongest 500 were frozen. The first context-expansion job stopped on
+a Unicode presentation-form ligature that the casefold matcher accepted but the
+observed-surface extractor could not map. Its partial outputs remain preserved
+separately. The extractor now maps a casefolded match span back to the exact observed
+source characters without changing model input text. No v6 adaptation result exists
+yet.
 
 ## Public data and licenses
 

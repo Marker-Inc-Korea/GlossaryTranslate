@@ -776,3 +776,12 @@ runtime provenance. Continue through unchanged 4-of-10 selection and the downstr
 CPU jobs. Submit the fast one-GPU Gemma4 job with an `afterok` dependency on completed
 input preparation. Keep tokenizer, parameter-scope, unchanged-embedding,
 split-leakage, paired-evaluation, and Slurm device checks.
+
+**Observed-surface consistency:** The complete floor-250 results retain 562 joint
+4-of-10 pairs and select a 285-document evidence floor, where 502 pairs remain before
+the strongest 500 are frozen. Preserve the first failed expansion job separately. It
+exposed a Unicode presentation-form ligature that full casefold matching recognizes
+but a plain case-insensitive regular expression cannot recover from the original
+text. Map matched casefold spans back to their exact observed character spans so
+annotations remain literal tokenizer surfaces; do not compatibility-normalize model
+input or alter semantic pair eligibility.
