@@ -732,3 +732,43 @@ do not pre-submit Qwen4. Successful mining, 500-pair selection, expansion, and i
 preparation proceed automatically and then pause for reporting. A shortfall below
 the declared 500 pairs or any structural failure stops the data chain. All existing
 data, model revisions, structural checks, and Slurm-only GPU rules remain unchanged.
+
+**Superseded:** The first-model, fixed 50,000 + 10,000 cap, and pre-training pause
+were superseded by Decision 29 on 2026-12-14 after both mining runs completed. The
+shared-data and structural-check requirements remain unchanged.
+
+## 29. Relax candidate evidence to 250 documents and run the fastest adaptation
+
+**Date:** 2026-12-14
+
+**Observed evidence:** Gemma4 and Qwen4 each completed all 39,867 deterministic
+base/no-term translations over the same 4,016 candidates. The joint threshold grid
+contains 483 pairs at 4-of-10 and 742 at 3-of-10. The predeclared 500-pair selection
+therefore stopped before context expansion, exactly as intended.
+
+**Selection decision:** Keep the semantic difficulty rule unchanged at 4-of-10.
+Instead, lower only the upstream candidate evidence floor from 300 to 250 reference
+documents. This expands the pool from 4,016 to 4,429 pairs and the merged input from
+39,867 to 43,971 rows. The original 39,867 deterministic no-term predictions are
+reusable because their model revision, decoding, prompt text, languages, and domain
+are unchanged; only 4,104 new rows per model require inference. Re-annotate reused
+rows from the complete 250-document input before scoring so newly eligible pairs on
+an existing probe row are included. Stop if the expanded pool still has fewer than
+500 joint 4-of-10 pairs.
+
+**Fast adaptation decision:** Run Gemma4 first. Qwen4 mining demonstrated that its
+current compatible runtime falls back to slower reference kernels and stages cross-
+GPU transfers through host memory. By contrast, the prior Gemma4 run reached all
+8,000 contextual examples in about 3.5 training hours after initialization. Select
+the shortest SFT prefix between 10,000 and 50,000 contextual rows that exposes every
+one of the 500 semantic pairs and every selected new-token surface at least twenty
+times, then run 2,000 replay rows and 256 validation-loss rows. Preserve the complete
+302,774 + 128,106 SFT and Qwen4 entry point for later full-scale comparison.
+
+**Execution:** Preserve the completed 300-document artifacts. Build a separate
+`mining-floor250` input, validate exact prompt equivalence, infer only its 4,104 new
+rows for each model, and merge old and new predictions with explicit hashes and
+runtime provenance. Continue through unchanged 4-of-10 selection and the downstream
+CPU jobs. Submit the fast one-GPU Gemma4 job with an `afterok` dependency on completed
+input preparation. Keep tokenizer, parameter-scope, unchanged-embedding,
+split-leakage, paired-evaluation, and Slurm device checks.

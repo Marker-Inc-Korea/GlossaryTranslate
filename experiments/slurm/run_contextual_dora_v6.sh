@@ -17,6 +17,7 @@ MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
 PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_plan_v6.json"
 FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"
 ROOT="$PROJECT_DIR/results/contextual-dora-failure-mined-v6"
+SELECTION="$ROOT/selection/shared-500-pairs.jsonl"
 TIER_SELECTION="$ROOT/training-tier.json"
 TIER_SIZE="$($PYTHON - "$TIER_SELECTION" <<'PY'
 import json
@@ -34,7 +35,25 @@ VALIDATION_CONFIG="$SFT_DIR/validation/studies.json"
 HELDOUT_CONFIG="$SFT_DIR/heldout/studies.json"
 DATA_MANIFEST="$ROOT/data/$MODEL_KEY/manifest.json"
 DATA_PREFLIGHT="$ROOT/data/$MODEL_KEY/preflight.json"
-RUN_TAG="${RUN_TAG:-contextual-dora-v6-tier${TIER_SIZE}-50k-10k-$SLURM_JOB_ID}"
+STAGE1_EXAMPLES="${STAGE1_EXAMPLES:-50000}"
+STAGE2_EXAMPLES="${STAGE2_EXAMPLES:-10000}"
+VALIDATION_EXAMPLES="${VALIDATION_EXAMPLES:-512}"
+if [[ "${FASTEST_COVERAGE_PREFIX:-0}" == "1" ]]; then
+  STAGE1_EXAMPLES="$($PYTHON -m experiments.contextual_dora.select_training_prefix \
+    --sft "$SFT" \
+    --tier "$TIER" \
+    --selected-pairs "$SELECTION" \
+    --minimum-contexts 20 \
+    --minimum-rows 10000 \
+    --maximum-rows 50000)"
+fi
+for value in "$STAGE1_EXAMPLES" "$STAGE2_EXAMPLES" "$VALIDATION_EXAMPLES"; do
+  [[ "$value" =~ ^[1-9][0-9]*$ ]] || {
+    echo "Training row limits must be positive integers" >&2
+    exit 2
+  }
+done
+RUN_TAG="${RUN_TAG:-contextual-dora-v6-tier${TIER_SIZE}-${STAGE1_EXAMPLES}-${STAGE2_EXAMPLES}-$SLURM_JOB_ID}"
 RUN_DIR="$ROOT/runs/$MODEL_KEY/$RUN_TAG"
 
 if [[ -z "${SLURM_JOB_ID:-}" || -z "${CUDA_VISIBLE_DEVICES:-}" ]]; then
@@ -45,12 +64,13 @@ if ! git -C "$PROJECT_DIR" diff --quiet || ! git -C "$PROJECT_DIR" diff --cached
   echo "Tracked Git changes must be committed before training" >&2
   exit 2
 fi
-for path in "$MODEL_CONFIG" "$PLAN" "$FIXED_TEST_CONFIG" "$TIER_SELECTION" \
+for path in "$MODEL_CONFIG" "$PLAN" "$FIXED_TEST_CONFIG" "$SELECTION" "$TIER_SELECTION" \
   "$TIER" "$SFT" "$SFT_MANIFEST" "$TOKENIZATION_PREFLIGHT" \
   "$VALIDATION_CONFIG" "$HELDOUT_CONFIG" "$DATA_MANIFEST" "$DATA_PREFLIGHT"; do
   test -s "$path" || { echo "Missing declared v6 training input: $path" >&2; exit 2; }
 done
 test ! -e "$RUN_DIR" || { echo "Refusing to overwrite v6 run: $RUN_DIR" >&2; exit 2; }
+echo "CONTEXTUAL_DORA_V6_TRAINING_SCALE MODEL=$MODEL_KEY STAGE1=$STAGE1_EXAMPLES STAGE2=$STAGE2_EXAMPLES VALIDATION=$VALIDATION_EXAMPLES"
 
 "$PYTHON" -m experiments.contextual_dora.check_failure_inputs \
   --data-manifest "$DATA_MANIFEST" \
@@ -107,9 +127,9 @@ PY
   --cache-dir "$HUGGINGFACE_HUB_CACHE" \
   --epochs 1 \
   --two-stage \
-  --max-stage1-examples 50000 \
-  --max-stage2-examples 10000 \
-  --max-validation-examples 512 \
+  --max-stage1-examples "$STAGE1_EXAMPLES" \
+  --max-stage2-examples "$STAGE2_EXAMPLES" \
+  --max-validation-examples "$VALIDATION_EXAMPLES" \
   --min-stage1-contexts-per-token 20 \
   --max-length 2048 \
   --gradient-accumulation 16 \

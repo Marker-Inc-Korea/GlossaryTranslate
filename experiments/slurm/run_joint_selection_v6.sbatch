@@ -12,11 +12,11 @@ set -euo pipefail
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.venv/bin/python}"
 ROOT="$PROJECT_DIR/results/contextual-dora-failure-mined-v6"
-QWEN="$ROOT/mining-floor300/models/qwen4-35b-a3b"
-GEMMA="$ROOT/mining-floor300/models/gemma4-31b"
+QWEN="$ROOT/mining-floor250/models/qwen4-35b-a3b"
+GEMMA="$ROOT/mining-floor250/models/gemma4-31b"
 SELECTION="$ROOT/selection/shared-500-pairs.jsonl"
 MANIFEST="$ROOT/selection/shared-500-pairs.manifest.json"
-GRID="$ROOT/selection/joint-criterion-grid.json"
+GRID="$ROOT/selection/joint-criterion-grid-floor250.json"
 
 if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
   echo "Joint selection must run without a GPU allocation" >&2
@@ -70,10 +70,23 @@ write_json(
         "jointly_eligible_pairs": grid,
         "target_pairs": 500,
         "declared_threshold": 4,
+        "candidate_evidence_floor_documents": 250,
         "status": "PASS" if grid["4"] >= 500 else "INSUFFICIENT_AT_DECLARED_THRESHOLD",
     },
 )
 print("JOINT_CRITERION_GRID_V6", json.dumps(grid, sort_keys=True), flush=True)
+PY
+
+"$PYTHON" - "$GRID" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+grid = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))[
+    "jointly_eligible_pairs"
+]
+if grid["4"] < 500:
+    raise SystemExit("fewer than 500 pairs satisfy the unchanged 4-of-10 rule")
 PY
 
 "$PYTHON" -m experiments.contextual_dora.select_joint_failures \

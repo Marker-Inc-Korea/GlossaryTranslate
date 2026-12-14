@@ -355,19 +355,19 @@ submission; do not treat CPU input success as a translation-quality result.
 ### Qwen4/Gemma4 shared 500-pair successor
 
 The separately named v6 pipeline re-mines base/no-term failures for pinned Qwen4 and
-Gemma4 checkpoints and selects one shared set of 500 pairs only when both models omit
-the expected target in at least four of ten fixed documents. Its 2026-12-11 execution
-amendment runs Qwen4 adaptation first on 50,000 contextual + 10,000 replay rows;
-Gemma4 remains the byte-identical follow-up after the Qwen4 result is inspected.
+Gemma4 checkpoints. Both 300-document-floor runs completed all 39,867 rows. The
+observed joint grid contains 483 pairs at 4-of-10. The successor keeps that semantic
+rule unchanged and lowers only the candidate evidence floor to 250 documents,
+yielding 4,429 candidates and 43,971 input rows. Exact prompt-equivalence checks
+permit reuse of the original 39,867 predictions, so each model infers only 4,104 new
+rows before the complete input is rescored.
 
-Gemma base mining still runs before the two-GPU Qwen4 compatibility and mining jobs
-because the active user GPU quota cannot accommodate both concurrently. After both
-mining outputs exist, selection, context expansion, and input preparation continue
-through predeclared Slurm dependencies. The chain then pauses for a complete data
-report; Qwen4 training is not pre-submitted. A 500-pair shortfall or structural
-failure still stops the chain. Exact inputs and ignored output paths are declared in
-`failure_mined_plan_v6.json`. After that report is reviewed, submit the ready Qwen4
-entry point with:
+The floor-250 incremental Gemma and Qwen4 mining jobs, selection, context expansion,
+and input preparation continue through predeclared Slurm dependencies. The fast path
+then runs Gemma4 on the shortest deterministic contextual prefix that gives every
+selected semantic pair and tokenizer surface at least twenty exposures, followed by
+2,000 replay rows. Exact inputs and ignored output paths are declared in
+`failure_mined_plan_v6.json`. The full-scale Qwen4 entry point remains available with:
 
 ```bash
 sbatch --export=ALL,PROJECT_DIR="$PWD",CACHE_ROOT="$CACHE_ROOT" \
@@ -376,6 +376,8 @@ sbatch --export=ALL,PROJECT_DIR="$PWD",CACHE_ROOT="$CACHE_ROOT" \
 
 The launcher rechecks the completed data manifests, shared 500-pair tier, tokenizer
 preflight, split sizes, and clean tracked Git state before starting GPU training.
+The fast Gemma launcher is
+`experiments/slurm/run_contextual_dora_v6_gemma_fast.sbatch`.
 
 ## Scaled public-data successor
 

@@ -74,6 +74,10 @@ from experiments.contextual_dora.failure_mining import (
     score_failure_predictions,
     split_for_document,
 )
+from experiments.contextual_dora.incremental_failure_mining import (
+    build_incremental_input,
+    merge_predictions,
+)
 from experiments.contextual_dora.modeling import (
     attention_target_names,
     install_cuda_peer_staging,
@@ -100,6 +104,7 @@ from experiments.contextual_dora.select_joint_failures import (
     MODEL_KEYS,
     select_joint_failures,
 )
+from experiments.contextual_dora.select_training_prefix import minimum_coverage_prefix
 from experiments.contextual_dora.select_training_tier import select_training_tier
 from experiments.contextual_dora.train import (
     masked_sft_example,
@@ -343,6 +348,212 @@ def test_joint_failure_selection_requires_both_models_and_ranks_deterministicall
     }
     assert stats["jointly_eligible_pairs"] == 3
     assert stats["selected_pairs"] == 2
+
+
+def test_minimum_coverage_prefix_uses_shortest_bounded_contextual_prefix() -> None:
+    rows = [
+        {
+            "split": "train",
+            "stage": "contextual",
+            "matched_new_tokens": ["alpha"],
+            "matched_term_pair_ids": ["pair-a"],
+        },
+        {
+            "split": "validation",
+            "stage": "validation",
+            "matched_new_tokens": ["beta"],
+            "matched_term_pair_ids": ["pair-b"],
+        },
+        {
+            "split": "train",
+            "stage": "contextual",
+            "matched_new_tokens": ["beta"],
+            "matched_term_pair_ids": ["pair-b"],
+        },
+        {
+            "split": "train",
+            "stage": "contextual",
+            "matched_new_tokens": ["alpha"],
+            "matched_term_pair_ids": ["pair-a"],
+        },
+        {
+            "split": "train",
+            "stage": "contextual",
+            "matched_new_tokens": ["beta"],
+            "matched_term_pair_ids": ["pair-b"],
+        },
+    ]
+
+    assert minimum_coverage_prefix(
+        rows,
+        tokens={"alpha", "beta"},
+        pair_ids={"pair-a", "pair-b"},
+        minimum_contexts=2,
+        minimum_rows=3,
+        maximum_rows=4,
+    ) == 4
+
+
+def test_incremental_failure_input_reuses_only_identical_prompts(
+    tmp_path: Path,
+) -> None:
+    old_input = tmp_path / "old.jsonl"
+    new_input = tmp_path / "new.jsonl"
+    output = tmp_path / "incremental.jsonl"
+    old_manifest = tmp_path / "old.manifest.json"
+    new_manifest = tmp_path / "new.manifest.json"
+    output_manifest = tmp_path / "incremental.manifest.json"
+    shared = {
+        "id": "shared",
+        "document_id": "doc-1",
+        "source_lang": "English",
+        "target_lang": "Spanish",
+        "source": "Shared source",
+        "reference": "Referencia",
+        "domain": "public policy",
+        "proper_terms": [{"pair_id": "pair-a"}],
+    }
+    added = {**shared, "id": "added", "document_id": "doc-2"}
+    old_input.write_text(json.dumps(shared) + "\n", encoding="utf-8")
+    new_input.write_text(
+        "".join(json.dumps(row) + "\n" for row in (shared, added)),
+        encoding="utf-8",
+    )
+    old_manifest.write_text(
+        json.dumps({"outputs": {"input": {"sha256": sha256_file(old_input)}}}),
+        encoding="utf-8",
+    )
+    new_manifest.write_text(
+        json.dumps({"outputs": {"input": {"sha256": sha256_file(new_input)}}}),
+        encoding="utf-8",
+    )
+
+    manifest = build_incremental_input(
+        old_input_path=old_input,
+        old_manifest_path=old_manifest,
+        new_input_path=new_input,
+        new_manifest_path=new_manifest,
+        output_path=output,
+        manifest_path=output_manifest,
+    )
+
+    assert manifest["counts"] == {
+        "old_rows": 1,
+        "relaxed_floor_rows": 2,
+        "reused_rows": 1,
+        "new_rows": 1,
+    }
+    assert [json.loads(line)["id"] for line in output.read_text().splitlines()] == [
+        "added"
+    ]
+
+
+def test_incremental_failure_merge_reannotates_reused_predictions(
+    tmp_path: Path,
+) -> None:
+    old_input = tmp_path / "old.jsonl"
+    new_input = tmp_path / "new.jsonl"
+    incremental_input = tmp_path / "incremental.jsonl"
+    old_predictions = tmp_path / "old.predictions.jsonl"
+    incremental_predictions = tmp_path / "incremental.predictions.jsonl"
+    output = tmp_path / "merged.predictions.jsonl"
+    output_manifest = tmp_path / "merged.manifest.json"
+    base = {
+        "document_id": "doc-1",
+        "source_lang": "English",
+        "target_lang": "Spanish",
+        "source": "Source",
+        "reference": "Referencia",
+        "domain": "public policy",
+    }
+    old_row = {**base, "id": "old", "proper_terms": [{"pair_id": "pair-a"}]}
+    reused_row = {
+        **old_row,
+        "proper_terms": [{"pair_id": "pair-a"}, {"pair_id": "pair-new"}],
+    }
+    added_row = {
+        **base,
+        "id": "new",
+        "document_id": "doc-2",
+        "proper_terms": [{"pair_id": "pair-new"}],
+    }
+    old_input.write_text(json.dumps(old_row) + "\n", encoding="utf-8")
+    new_input.write_text(
+        json.dumps(reused_row) + "\n" + json.dumps(added_row) + "\n",
+        encoding="utf-8",
+    )
+    incremental_input.write_text(json.dumps(added_row) + "\n", encoding="utf-8")
+
+    def prediction(row: dict) -> dict:
+        return {
+            **row,
+            "prediction": "Prediccion",
+            "mode": "no_term",
+            "variant": "base",
+        }
+
+    old_predictions.write_text(
+        json.dumps(prediction(old_row)) + "\n", encoding="utf-8"
+    )
+    incremental_predictions.write_text(
+        json.dumps(prediction(added_row)) + "\n", encoding="utf-8"
+    )
+    model = {"model_id": "model", "revision": "revision", "key": "model-key"}
+    decoding = {"do_sample": False, "mode": "no_term"}
+    runtime = {"prediction_seconds": 1.0}
+    old_prediction_manifest = tmp_path / "old.predictions.manifest.json"
+    incremental_prediction_manifest = tmp_path / "new.predictions.manifest.json"
+    incremental_input_manifest = tmp_path / "incremental.input.manifest.json"
+    old_prediction_manifest.write_text(
+        json.dumps(
+            {
+                "model": model,
+                "decoding": decoding,
+                "runtime": runtime,
+                "output": {"sha256": sha256_file(old_predictions)},
+            }
+        ),
+        encoding="utf-8",
+    )
+    incremental_prediction_manifest.write_text(
+        json.dumps(
+            {
+                "model": model,
+                "decoding": decoding,
+                "runtime": runtime,
+                "output": {"sha256": sha256_file(incremental_predictions)},
+            }
+        ),
+        encoding="utf-8",
+    )
+    incremental_input_manifest.write_text(
+        json.dumps({"output": {"sha256": sha256_file(incremental_input)}}),
+        encoding="utf-8",
+    )
+
+    manifest = merge_predictions(
+        old_input_path=old_input,
+        old_predictions_path=old_predictions,
+        old_prediction_manifest_path=old_prediction_manifest,
+        new_input_path=new_input,
+        incremental_input_path=incremental_input,
+        incremental_input_manifest_path=incremental_input_manifest,
+        incremental_predictions_path=incremental_predictions,
+        incremental_prediction_manifest_path=incremental_prediction_manifest,
+        output_path=output,
+        manifest_path=output_manifest,
+    )
+
+    rows = [json.loads(line) for line in output.read_text().splitlines()]
+    assert manifest["counts"] == {
+        "rows": 2,
+        "reused_predictions": 1,
+        "new_predictions": 1,
+    }
+    assert [term["pair_id"] for term in rows[0]["proper_terms"]] == [
+        "pair-a",
+        "pair-new",
+    ]
 
 
 def test_joint_expansion_plan_uses_one_exact_selection_for_both_models(
