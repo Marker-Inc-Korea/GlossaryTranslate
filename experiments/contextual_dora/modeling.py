@@ -117,6 +117,48 @@ def install_cuda_peer_staging(torch: Any) -> None:
     accelerate_hooks.send_to_device = staged_send_to_device
 
 
+def install_cuda_peer_staged_loss(model: Any, torch: Any) -> None:
+    """Stage labels through host memory before a cross-GPU causal-LM loss.
+
+    Accelerate's device-map hooks use :func:`install_cuda_peer_staging`, but the
+    Transformers causal-LM loss moves labels to the logits device with a direct
+    ``Tensor.to`` call.  On a topology where peer copies are unreliable, that
+    transfer can corrupt token IDs before cross entropy sees them.
+    """
+    original_loss = model.loss_function
+
+    def staged_loss(logits, labels, vocab_size, **kwargs):
+        if (
+            torch.is_tensor(logits)
+            and torch.is_tensor(labels)
+            and logits.device.type == "cuda"
+            and labels.device.type == "cuda"
+            and logits.device != labels.device
+        ):
+            labels = labels.to("cpu", non_blocking=False).to(
+                logits.device, non_blocking=False
+            )
+        shift_labels = kwargs.get("shift_labels")
+        if (
+            torch.is_tensor(logits)
+            and torch.is_tensor(shift_labels)
+            and logits.device.type == "cuda"
+            and shift_labels.device.type == "cuda"
+            and logits.device != shift_labels.device
+        ):
+            kwargs["shift_labels"] = shift_labels.to(
+                "cpu", non_blocking=False
+            ).to(logits.device, non_blocking=False)
+        return original_loss(
+            logits=logits,
+            labels=labels,
+            vocab_size=vocab_size,
+            **kwargs,
+        )
+
+    model.loss_function = staged_loss
+
+
 def load_model_and_tokenizer(
     spec: Mapping[str, Any],
     *,
@@ -163,6 +205,8 @@ def load_model_and_tokenizer(
     else:
         model_class = transformers.AutoModelForMultimodalLM
     model = model_class.from_pretrained(spec["model_id"], **kwargs)
+    if gpu_count > 1 and bool(spec.get("stage_cuda_peer_copies", False)):
+        install_cuda_peer_staged_loss(model, torch)
     resolved = str(getattr(model.config, "_commit_hash", "") or "")
     if resolved and resolved != spec["revision"]:
         raise RuntimeError(

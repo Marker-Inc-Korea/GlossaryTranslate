@@ -94,6 +94,7 @@ from experiments.contextual_dora.incremental_failure_mining import (
 )
 from experiments.contextual_dora.modeling import (
     attention_target_names,
+    install_cuda_peer_staged_loss,
     install_cuda_peer_staging,
     load_model_and_tokenizer,
     load_model_spec,
@@ -2976,6 +2977,57 @@ def test_cuda_peer_staging_routes_cross_gpu_tensors_through_cpu(monkeypatch) -> 
     assert result.device.type == "cuda"
     assert result.device.index == 1
     assert result.transfers == ("cpu", "cuda:1")
+
+
+def test_cuda_peer_staged_loss_routes_labels_through_cpu() -> None:
+    class FakeDevice:
+        def __init__(self, value):
+            text = str(value)
+            self.type, _, index = text.partition(":")
+            self.index = int(index) if index else None
+
+        def __eq__(self, other):
+            return (
+                isinstance(other, FakeDevice)
+                and self.type == other.type
+                and self.index == other.index
+            )
+
+        def __str__(self):
+            return self.type if self.index is None else f"{self.type}:{self.index}"
+
+    class FakeTensor:
+        def __init__(self, device, transfers=()):
+            self.device = device if isinstance(device, FakeDevice) else FakeDevice(device)
+            self.transfers = transfers
+
+        def to(self, device, non_blocking=False):
+            target = FakeDevice(device)
+            return FakeTensor(target, self.transfers + (str(target),))
+
+    class FakeTorch:
+        @staticmethod
+        def is_tensor(value):
+            return isinstance(value, FakeTensor)
+
+    captured = {}
+
+    class FakeModel:
+        def loss_function(self, **kwargs):
+            captured.update(kwargs)
+            return "loss"
+
+    model = FakeModel()
+    install_cuda_peer_staged_loss(model, FakeTorch())
+    labels = FakeTensor("cuda:0")
+
+    result = model.loss_function(
+        logits=FakeTensor("cuda:1"), labels=labels, vocab_size=10
+    )
+
+    assert result == "loss"
+    assert captured["labels"].transfers == ("cpu", "cuda:1")
+    assert captured["labels"].device == FakeDevice("cuda:1")
 
 
 def test_candidate_encoding_ids_accepts_hf_lists_and_tokenizers_encodings() -> None:

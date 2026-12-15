@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "status": "FAILED_BEFORE_OPTIMIZER_STEP",
+  "chain_id": "ordered-full-3d2ab10c2e73",
+  "git_commit": "3d2ab10c2e73",
+  "jobs": {
+    "qwen4_stage1": {
+      "slurm_job_id": "16493",
+      "state": "FAILED",
+      "elapsed": "00:05:04",
+      "failure_phase": "validation loss before the first optimizer step"
+    },
+    "gemma4_stage1": {
+      "slurm_job_id": "16494",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "16495",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "16496",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    }
+  },
+  "cause": "The two-GPU Qwen4 device map placed labels and final logits on different GPUs. Transformers moved labels directly between those GPUs inside its causal-LM loss, bypassing the existing Accelerate host-staging wrapper. The unreliable peer copy corrupted target token IDs and cross entropy rejected them as outside the vocabulary.",
+  "remedy": "Install a model-local causal-LM loss wrapper that stages labels and optional shifted labels through host memory whenever their CUDA device differs from the logits device.",
+  "optimizer_updates": 0,
+  "preservation": "The ignored failed-chain output and Slurm log remain unchanged and are not reused"
+}
