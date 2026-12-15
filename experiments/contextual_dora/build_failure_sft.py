@@ -322,6 +322,14 @@ def _within_combined_character_limit(
     return len(source) + len(target) <= maximum
 
 
+def _bilingual_dedup_key(row: Mapping[str, Any]) -> tuple[Any, ...]:
+    return (
+        row["source_sha256"],
+        row["target_sha256"],
+        tuple(row.get("canonicalized_term_pair_ids") or ()),
+    )
+
+
 def _sft_payload(
     row: Mapping[str, Any], matched: list[str], *, stage: str
 ) -> dict[str, Any]:
@@ -646,6 +654,7 @@ def build_failure_sft(
     train_documents = {str(row["document_id"]) for row in focused_train}
     contextual = []
     used_bilingual = set()
+    used_bilingual_texts = set()
     for original_row in focused_train:
         candidate_rows = (
             canonicalize_context_rows(original_row, canonical_pairs)
@@ -660,10 +669,11 @@ def build_failure_sft(
             matched = _annotation_tokens(row, lookup, pair_tokens)
             if not matched and not include_all_focused_contexts:
                 continue
-            key = (row["source_sha256"], row["target_sha256"])
+            key = _bilingual_dedup_key(row)
             if key in used_bilingual:
                 continue
             used_bilingual.add(key)
+            used_bilingual_texts.add((row["source_sha256"], row["target_sha256"]))
             contextual.append(_sft_payload(row, matched, stage="contextual"))
     if pilot_prefix_rows is not None and pilot_prefix_rows > stage1_rows:
         raise ValueError("pilot prefix cannot exceed the declared stage-1 rows")
@@ -713,9 +723,9 @@ def build_failure_sft(
         if _matched_tokens(source, target, patterns):
             continue
         key = (source_hash, target_hash)
-        if key in used_bilingual:
+        if key in used_bilingual_texts:
             continue
-        used_bilingual.add(key)
+        used_bilingual_texts.add(key)
         checked = dict(row)
         checked["source_sha256"] = source_hash
         checked["target_sha256"] = target_hash

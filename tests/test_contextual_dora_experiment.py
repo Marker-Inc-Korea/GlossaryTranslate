@@ -20,6 +20,7 @@ from experiments.contextual_dora.build_failure_expansion_plan import (
 )
 from experiments.contextual_dora.build_failure_sft import (
     _annotation_tokens,
+    _bilingual_dedup_key,
     _within_combined_character_limit,
     build_failure_sft,
     canonicalize_context_row,
@@ -240,6 +241,7 @@ def test_context_canonicalization_splits_conflicting_pair_targets() -> None:
     }
     assert len({item["id"] for item in canonical}) == 2
     assert all(len(item["proper_terms"]) == 1 for item in canonical)
+    assert _bilingual_dedup_key(canonical[0]) != _bilingual_dedup_key(canonical[1])
 
 
 def test_exact_inventory_keeps_every_missing_canonical_surface() -> None:
