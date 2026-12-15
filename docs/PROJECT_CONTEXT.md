@@ -231,6 +231,16 @@ For Gemma, the shortest prefix satisfying the same twenty-context floors is exac
 10,000 rows. Exact hashes are committed in
 `experiments/contextual_dora/failure_mined_exact_input_result_v7.json`.
 
+The first v7 Gemma fast run trained only its declared 10,000 contextual and 2,000
+remaining rows; the user cancelled its evaluation, so it is preserved as a
+superseded pilot and has no reported quality result. The full successor is now
+declared as four ordered phases: Qwen4 stage 1 and test, Gemma4 stage 1 and test,
+Qwen4 remaining-data stage and test, then Gemma4 remaining-data stage and test.
+Stage 1 uses all 302,774 contextual rows with new embeddings plus DoRA; stage 2
+continues each model's own adapter on all 128,106 previously unused rows with the
+embedding deltas frozen. Exact resources and output paths are recorded in
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v7.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
@@ -273,8 +283,8 @@ For Gemma, the shortest prefix satisfying the same twenty-context floors is exac
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Complete the v7 exact-canonical input preparation, commit its aggregate hashes,
-   and run the declared fast Gemma4 adaptation before the later Qwen4 comparison.
+6. Complete the declared ordered v7 full run and preserve phase-level predictions:
+   Qwen4 stage 1, Gemma4 stage 1, Qwen4 remaining data, then Gemma4 remaining data.
 
 ## Starting a new OMX session
 

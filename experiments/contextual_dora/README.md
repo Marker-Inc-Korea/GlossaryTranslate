@@ -405,17 +405,21 @@ sbatch --export=ALL,PROJECT_DIR="$PWD",CACHE_ROOT="$CACHE_ROOT" \
   experiments/slurm/run_failure_exact_input_preparation_v7.sbatch
 ```
 
-After the aggregate token counts and hashes are committed, submit the first fast
-Gemma run:
+The earlier fast Gemma prefix run is preserved as a superseded pilot. To run the
+complete 302,774-row first stage and 128,106-row remaining-data stage for both models
+in the required Qwen4/Gemma/Qwen4/Gemma order, submit the committed dependency chain:
 
 ```bash
-sbatch --export=ALL,PROJECT_DIR="$PWD",CACHE_ROOT="$CACHE_ROOT" \
-  experiments/slurm/run_contextual_dora_v7_exact_gemma_fast.sbatch
+PROJECT_DIR="$PWD" CACHE_ROOT="$CACHE_ROOT" \
+  bash experiments/slurm/submit_contextual_dora_v7_ordered.sh
 ```
 
-The launcher chooses the shortest 10,000--50,000-row prefix that exposes every new
-Gemma token and every semantic pair at least twenty times, then runs 2,000 natural
-replay rows. GPU execution remains Slurm-only.
+Each stage is one epoch. Stage 1 jointly trains every model-specific new-token
+embedding delta and q/k/v/o DoRA. Stage 2 resumes the same model's stage-1 adapter,
+freezes the embedding deltas, and trains DoRA on the previously unused remaining
+rows. Every phase is followed by paired evaluation before the next dependent job can
+start. GPU execution remains Slurm-only. See
+`failure_mined_ordered_training_plan_v7.json` for the immutable order and settings.
 
 ## Scaled public-data successor
 

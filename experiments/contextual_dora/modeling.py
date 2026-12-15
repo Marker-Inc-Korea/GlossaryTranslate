@@ -449,7 +449,11 @@ def embedding_prefix_sha256(weight: Any, rows: int, *, chunk_rows: int = 4096) -
     return digest.hexdigest()
 
 
-def trainable_parameter_manifest(model: Any) -> dict[str, Any]:
+def trainable_parameter_manifest(
+    model: Any,
+    *,
+    require_new_token_embedding: bool = True,
+) -> dict[str, Any]:
     rows = []
     unexpected = []
     for name, parameter in model.named_parameters():
@@ -477,7 +481,9 @@ def trainable_parameter_manifest(model: Any) -> dict[str, Any]:
     if unexpected:
         raise ValueError(f"unexpected trainable parameters: {sorted(set(unexpected))[:10]}")
     kinds = Counter(row["kind"] for row in rows)
-    if not kinds["new_token_embedding"] or not kinds["attention_dora"]:
+    if not kinds["attention_dora"] or (
+        require_new_token_embedding and not kinds["new_token_embedding"]
+    ):
         raise ValueError(f"incomplete trainable parameter scope: {dict(kinds)}")
     return {
         "parameters": rows,

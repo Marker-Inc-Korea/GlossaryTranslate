@@ -127,6 +127,7 @@ from experiments.contextual_dora.train import (
     masked_sft_example,
     text_only_forward_inputs,
     validate_sft_manifest,
+    validate_stage1_output,
 )
 from experiments.contextual_dora.validate_failure_data import validate_failure_data
 
@@ -2709,6 +2710,31 @@ def test_trainable_scope_rejects_base_weights() -> None:
         trainable_parameter_manifest(FakeModel())
 
 
+def test_trainable_scope_allows_dora_only_for_remaining_stage() -> None:
+    class FakeParameter:
+        requires_grad = True
+        shape = (2, 3)
+
+        def numel(self):
+            return 6
+
+    class FakeModel:
+        def named_parameters(self):
+            return [
+                ("base.self_attn.q_proj.lora_A.default.weight", FakeParameter()),
+                (
+                    "base.self_attn.q_proj.lora_magnitude_vector.default.weight",
+                    FakeParameter(),
+                ),
+            ]
+
+    manifest = trainable_parameter_manifest(
+        FakeModel(), require_new_token_embedding=False
+    )
+
+    assert manifest["counts_by_kind"] == {"attention_dora": 2}
+
+
 def test_untied_model_trains_input_and_output_new_token_rows() -> None:
     input_module = object()
     output_module = object()
@@ -2827,6 +2853,7 @@ def test_model_matrix_pins_qwen4_and_gemma4_revisions() -> None:
 
     qwen = load_model_spec(config, "qwen4-35b-a3b")
     gemma = load_model_spec(config, "gemma4-31b")
+    gemma_ordered = load_model_spec(config, "gemma4-31b-2gpu")
 
     assert qwen["model_id"] == "Qwen/Qwen4-35B-A3B"
     assert qwen["gpu_count"] == 2
@@ -2834,6 +2861,10 @@ def test_model_matrix_pins_qwen4_and_gemma4_revisions() -> None:
     assert qwen["stage_cuda_peer_copies"] is True
     assert qwen["tokenizer_subfolder"] == "tokenizer-compat"
     assert gemma["model_id"] == "google/gemma-4-31B-it"
+    assert gemma_ordered["model_id"] == gemma["model_id"]
+    assert gemma_ordered["revision"] == gemma["revision"]
+    assert gemma_ordered["gpu_count"] == 2
+    assert gemma_ordered["device_map"] == "balanced"
     assert len(qwen["revision"]) == len(gemma["revision"]) == 40
 
 
@@ -3033,6 +3064,57 @@ def test_sft_manifest_validation_checks_data_and_tier_hashes(tmp_path: Path) -> 
     sft.write_text('{"id":"changed"}\n', encoding="utf-8")
     with pytest.raises(ValueError, match="output hash mismatch"):
         validate_sft_manifest(manifest, sft_path=sft, tier_path=tier)
+
+
+def test_stage1_output_validation_requires_matching_completed_phase(
+    tmp_path: Path,
+) -> None:
+    from experiments.contextual_dora.common import sha256_file
+
+    tier = tmp_path / "tier.jsonl"
+    sft = tmp_path / "sft.jsonl"
+    output = tmp_path / "stage1"
+    adapter = output / "adapter"
+    adapter.mkdir(parents=True)
+    tier.write_text('{"token":"term"}\n', encoding="utf-8")
+    sft.write_text('{"id":"row"}\n', encoding="utf-8")
+    (adapter / "adapter_config.json").write_text("{}\n", encoding="utf-8")
+    manifest = {
+        "model": {"model_id": "example/model", "revision": "a" * 40},
+        "new_token_count": 1,
+        "training": {
+            "phase": "stage1",
+            "stage1_embedding_and_dora_examples": 10,
+            "stage2_dora_only_examples": 0,
+        },
+        "data": {
+            "tier": {"sha256": sha256_file(tier)},
+            "sft": {"sha256": sha256_file(sft)},
+        },
+    }
+    (output / "run_manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+
+    validated = validate_stage1_output(
+        output,
+        model_spec={"model_id": "example/model", "revision": "a" * 40},
+        tier_path=tier,
+        sft_path=sft,
+    )
+    assert validated["training"]["phase"] == "stage1"
+
+    manifest["training"]["phase"] = "combined"
+    (output / "run_manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="not a completed stage-1"):
+        validate_stage1_output(
+            output,
+            model_spec={"model_id": "example/model", "revision": "a" * 40},
+            tier_path=tier,
+            sft_path=sft,
+        )
 
 
 def test_failure_input_check_accepts_arbitrary_positive_tier(tmp_path: Path) -> None:

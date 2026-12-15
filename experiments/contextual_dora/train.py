@@ -68,6 +68,20 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-stage2-examples", type=int)
     parser.add_argument("--max-validation-examples", type=int)
     parser.add_argument("--min-stage1-contexts-per-token", type=int, default=1)
+    phase = parser.add_mutually_exclusive_group()
+    phase.add_argument(
+        "--stop-after-stage1",
+        action="store_true",
+        help="Train and save only the contextual embedding+DoRA stage.",
+    )
+    phase.add_argument(
+        "--resume-stage1-output",
+        type=Path,
+        help=(
+            "Load a completed stage-1 adapter, freeze its new-token embeddings, "
+            "and train only the remaining-data DoRA stage."
+        ),
+    )
     return parser
 
 
@@ -387,6 +401,36 @@ def validate_sft_manifest(
     return payload
 
 
+def validate_stage1_output(
+    output: Path,
+    *,
+    model_spec: Mapping[str, Any],
+    tier_path: Path,
+    sft_path: Path,
+) -> dict[str, Any]:
+    manifest_path = output / "run_manifest.json"
+    adapter_config = output / "adapter" / "adapter_config.json"
+    if not manifest_path.is_file() or not adapter_config.is_file():
+        raise ValueError(f"incomplete stage-1 training output: {output}")
+    manifest = read_json(manifest_path)
+    if manifest.get("model", {}).get("model_id") != model_spec["model_id"]:
+        raise ValueError("stage-1 model ID does not match the requested model")
+    if manifest.get("model", {}).get("revision") != model_spec["revision"]:
+        raise ValueError("stage-1 model revision does not match the requested model")
+    if manifest.get("data", {}).get("tier", {}).get("sha256") != sha256_file(tier_path):
+        raise ValueError("stage-1 tokenizer tier hash does not match")
+    if manifest.get("data", {}).get("sft", {}).get("sha256") != sha256_file(sft_path):
+        raise ValueError("stage-1 SFT hash does not match")
+    training = manifest.get("training", {})
+    if training.get("phase") != "stage1" or not training.get(
+        "stage1_embedding_and_dora_examples"
+    ):
+        raise ValueError("the initial training output is not a completed stage-1 run")
+    if training.get("stage2_dora_only_examples") != 0:
+        raise ValueError("the initial training output already includes stage 2")
+    return manifest
+
+
 def main() -> int:
     args = _parser().parse_args()
     if args.epochs != 1:
@@ -397,6 +441,12 @@ def main() -> int:
         raise SystemExit("--gradient-accumulation must be positive")
     if args.min_stage1_contexts_per_token < 1:
         raise SystemExit("--min-stage1-contexts-per-token must be positive")
+    if (args.stop_after_stage1 or args.resume_stage1_output) and not args.two_stage:
+        raise SystemExit("separate training phases require --two-stage")
+    if args.stop_after_stage1 and args.max_stage2_examples is not None:
+        raise SystemExit("--stop-after-stage1 cannot set --max-stage2-examples")
+    if args.resume_stage1_output and args.max_stage1_examples is not None:
+        raise SystemExit("--resume-stage1-output cannot set --max-stage1-examples")
 
     import peft
     import tokenizers
@@ -417,6 +467,14 @@ def main() -> int:
         sft_path=args.sft,
         tier_path=args.tier,
     )
+    stage1_manifest = None
+    if args.resume_stage1_output:
+        stage1_manifest = validate_stage1_output(
+            args.resume_stage1_output,
+            model_spec=spec,
+            tier_path=args.tier,
+            sft_path=args.sft,
+        )
     args.output.mkdir(parents=True, exist_ok=True)
     started = time.time()
 
@@ -457,25 +515,50 @@ def main() -> int:
     targets = attention_target_names(model)
     new_ids = [int(row["new_id"]) for row in plan]
     tier_tokens = {str(row["token"]) for row in plan}
+    if stage1_manifest:
+        if int(stage1_manifest.get("new_token_count", -1)) != len(plan):
+            raise ValueError("stage-1 new-token count does not match")
+        previous_training = stage1_manifest["training"]
+        expected_adapter_settings = {
+            "dora_rank": args.dora_rank,
+            "dora_alpha": args.dora_alpha,
+            "dora_dropout": args.dora_dropout,
+            "dora_learning_rate": args.dora_learning_rate,
+            "embedding_learning_rate": args.embedding_learning_rate,
+        }
+        mismatched = sorted(
+            key
+            for key, value in expected_adapter_settings.items()
+            if previous_training.get(key) != value
+        )
+        if mismatched:
+            raise ValueError(
+                f"stage-1 training settings do not match: {mismatched}"
+            )
     trainable_token_indices = token_training_config(
         model,
         new_ids,
         tied=bool(initialization["tied"]),
     )
-    config = peft.LoraConfig(
-        task_type=peft.TaskType.CAUSAL_LM,
-        use_dora=True,
-        r=args.dora_rank,
-        lora_alpha=args.dora_alpha,
-        lora_dropout=args.dora_dropout,
-        bias="none",
-        target_modules=targets,
-        trainable_token_indices=trainable_token_indices,
-        ensure_weight_tying=bool(initialization["tied"]),
-    )
-    model = peft.get_peft_model(model, config)
-    trainable_manifest = trainable_parameter_manifest(model)
-    write_json(args.output / "trainable_parameters.json", trainable_manifest)
+    if args.resume_stage1_output:
+        model = peft.PeftModel.from_pretrained(
+            model,
+            args.resume_stage1_output / "adapter",
+            is_trainable=True,
+        )
+    else:
+        config = peft.LoraConfig(
+            task_type=peft.TaskType.CAUSAL_LM,
+            use_dora=True,
+            r=args.dora_rank,
+            lora_alpha=args.dora_alpha,
+            lora_dropout=args.dora_dropout,
+            bias="none",
+            target_modules=targets,
+            trainable_token_indices=trainable_token_indices,
+            ensure_weight_tying=bool(initialization["tied"]),
+        )
+        model = peft.get_peft_model(model, config)
 
     if hasattr(model, "enable_input_require_grads"):
         model.enable_input_require_grads()
@@ -493,16 +576,18 @@ def main() -> int:
     if args.two_stage:
         if args.max_train_examples is not None:
             raise SystemExit("--max-train-examples cannot be combined with --two-stage")
-        stage1_rows = [
+        contextual_rows = [
             row
             for row in all_sft_rows
             if row.get("split") == "train" and row.get("stage") == "contextual"
         ]
-        stage2_rows = [
+        remaining_rows = [
             row
             for row in all_sft_rows
             if row.get("split") == "train" and row.get("stage") == "general_replay"
         ]
+        stage1_rows = [] if args.resume_stage1_output else contextual_rows
+        stage2_rows = [] if args.stop_after_stage1 else remaining_rows
         if args.max_stage1_examples is not None:
             stage1_rows = stage1_rows[: args.max_stage1_examples]
         if args.max_stage2_examples is not None:
@@ -523,37 +608,38 @@ def main() -> int:
     validation_examples = [
         masked_sft_example(tokenizer, row, args.max_length) for row in validation_rows
     ]
-    if not stage1_examples:
+    if not stage1_examples and not args.resume_stage1_output:
         raise SystemExit("no stage-1 train SFT examples")
-    if args.two_stage and not stage2_examples:
+    if args.two_stage and not args.stop_after_stage1 and not stage2_examples:
         raise SystemExit("no stage-2 general replay examples")
     stage1_context_counts = Counter({token: 0 for token in tier_tokens})
     for row in stage1_rows:
         stage1_context_counts.update(
             tier_tokens.intersection(row.get("matched_new_tokens") or ())
         )
-    underexposed = sorted(
-        token
-        for token, count in stage1_context_counts.items()
-        if count < args.min_stage1_contexts_per_token
-    )
-    if underexposed:
-        raise RuntimeError(
-            f"{len(underexposed)} selected tokens have fewer than "
-            f"{args.min_stage1_contexts_per_token} stage-1 contexts"
+    if stage1_examples:
+        underexposed = sorted(
+            token
+            for token, count in stage1_context_counts.items()
+            if count < args.min_stage1_contexts_per_token
         )
-    new_id_set = set(new_ids)
-    observed_new_ids = {
-        token_id
-        for example in stage1_examples
-        for token_id in example["input_ids"]
-        if token_id in new_id_set
-    }
-    missing_new_ids = sorted(new_id_set - observed_new_ids)
-    if missing_new_ids:
-        raise RuntimeError(
-            f"{len(missing_new_ids)} selected token IDs do not occur in tokenized train SFT"
-        )
+        if underexposed:
+            raise RuntimeError(
+                f"{len(underexposed)} selected tokens have fewer than "
+                f"{args.min_stage1_contexts_per_token} stage-1 contexts"
+            )
+        new_id_set = set(new_ids)
+        observed_new_ids = {
+            token_id
+            for example in stage1_examples
+            for token_id in example["input_ids"]
+            if token_id in new_id_set
+        }
+        missing_new_ids = sorted(new_id_set - observed_new_ids)
+        if missing_new_ids:
+            raise RuntimeError(
+                f"{len(missing_new_ids)} selected token IDs do not occur in tokenized train SFT"
+            )
 
     embedding_parameters = []
     dora_parameters = []
@@ -564,18 +650,15 @@ def main() -> int:
             embedding_parameters.append(parameter)
         else:
             dora_parameters.append(parameter)
-    stage1_optimizer, stage1_scheduler, stage1_steps_total = _optimizer_scheduler(
-        torch,
-        [
-            {"params": dora_parameters, "lr": args.dora_learning_rate},
-            {"params": embedding_parameters, "lr": args.embedding_learning_rate},
-        ],
-        example_count=len(stage1_examples),
-        gradient_accumulation=args.gradient_accumulation,
-        warmup_ratio=args.warmup_ratio,
-        min_lr_ratio=args.min_lr_ratio,
+    if args.resume_stage1_output:
+        for parameter in embedding_parameters:
+            parameter.requires_grad_(False)
+            parameter.grad = None
+    trainable_manifest = trainable_parameter_manifest(
+        model,
+        require_new_token_embedding=not bool(args.resume_stage1_output),
     )
-
+    write_json(args.output / "trainable_parameters.json", trainable_manifest)
     validation_loss_before = _mean_loss(model, validation_examples, torch)
 
     def verify_old_rows_after_first_step() -> dict[str, bool]:
@@ -594,26 +677,43 @@ def main() -> int:
             )
         return {"old_input_output_embedding_rows_unchanged": True}
 
-    stage_metrics = [
-        _train_stage(
-            model,
-            stage1_examples,
-            stage="contextual",
-            torch=torch,
-            optimizer=stage1_optimizer,
-            scheduler=stage1_scheduler,
-            trainable_parameters=embedding_parameters + dora_parameters,
+    stage1_steps_total = 0
+    stage_metrics = []
+    validation_loss_after_stage1 = None
+    if stage1_examples:
+        stage1_optimizer, stage1_scheduler, stage1_steps_total = _optimizer_scheduler(
+            torch,
+            [
+                {"params": dora_parameters, "lr": args.dora_learning_rate},
+                {"params": embedding_parameters, "lr": args.embedding_learning_rate},
+            ],
+            example_count=len(stage1_examples),
             gradient_accumulation=args.gradient_accumulation,
-            log_every=args.log_every,
-            seed=args.seed,
-            first_step_parameter_groups={
-                "embedding": embedding_parameters,
-                "dora": dora_parameters,
-            },
-            first_step_callback=verify_old_rows_after_first_step,
+            warmup_ratio=args.warmup_ratio,
+            min_lr_ratio=args.min_lr_ratio,
         )
-    ]
-    validation_loss_after_stage1 = _mean_loss(model, validation_examples, torch)
+        stage_metrics.append(
+            _train_stage(
+                model,
+                stage1_examples,
+                stage="contextual",
+                torch=torch,
+                optimizer=stage1_optimizer,
+                scheduler=stage1_scheduler,
+                trainable_parameters=embedding_parameters + dora_parameters,
+                gradient_accumulation=args.gradient_accumulation,
+                log_every=args.log_every,
+                seed=args.seed,
+                first_step_parameter_groups={
+                    "embedding": embedding_parameters,
+                    "dora": dora_parameters,
+                },
+                first_step_callback=verify_old_rows_after_first_step,
+            )
+        )
+        validation_loss_after_stage1 = _mean_loss(
+            model, validation_examples, torch
+        )
 
     stage2_steps_total = 0
     stage2_embedding_hash_before = None
@@ -670,7 +770,17 @@ def main() -> int:
     validation_loss_after = _mean_loss(model, validation_examples, torch)
     model.save_pretrained(args.output / "adapter", save_embedding_layers=False)
     duration = time.time() - started
+    if args.resume_stage1_output:
+        phase = "stage2"
+    elif args.stop_after_stage1:
+        phase = "stage1"
+    else:
+        phase = "combined"
+    observed_min_stage1_contexts = (
+        min(stage1_context_counts.values()) if stage1_examples else None
+    )
     metrics = {
+        "phase": phase,
         "epochs": 1,
         "train_examples": len(stage1_examples) + len(stage2_examples),
         "optimizer_steps": sum(row["optimizer_steps"] for row in stage_metrics),
@@ -685,7 +795,7 @@ def main() -> int:
             else None
         ),
         "validation_examples": len(validation_examples),
-        "min_stage1_contexts_per_token": min(stage1_context_counts.values()),
+        "min_stage1_contexts_per_token": observed_min_stage1_contexts,
         "validation_loss_before": validation_loss_before,
         "validation_loss_after_stage1": validation_loss_after_stage1,
         "validation_loss_after": validation_loss_after,
@@ -694,6 +804,11 @@ def main() -> int:
         "old_embedding_sha256_after": old_embedding_hash_after,
         "old_output_sha256_before": old_output_hash_before,
         "old_output_sha256_after": old_output_hash_after,
+        "initial_stage1_manifest_sha256": (
+            sha256_file(args.resume_stage1_output / "run_manifest.json")
+            if args.resume_stage1_output
+            else None
+        ),
         "duration_seconds": duration,
     }
     write_json(args.output / "training_metrics.json", metrics)
@@ -719,6 +834,7 @@ def main() -> int:
             "suffixes": list(("q_proj", "k_proj", "v_proj", "o_proj")),
         },
         "training": {
+            "phase": phase,
             "epochs": 1,
             "two_stage": args.two_stage,
             "stage1_embedding_and_dora_examples": len(stage1_examples),
@@ -730,9 +846,7 @@ def main() -> int:
             "required_min_stage1_contexts_per_token": (
                 args.min_stage1_contexts_per_token
             ),
-            "observed_min_stage1_contexts_per_token": min(
-                stage1_context_counts.values()
-            ),
+            "observed_min_stage1_contexts_per_token": observed_min_stage1_contexts,
             "max_length": args.max_length,
             "gradient_accumulation": args.gradient_accumulation,
             "optimizer": "AdamW",
@@ -760,6 +874,11 @@ def main() -> int:
             "mean_initialization": True,
             "trainable_scope": True,
             "old_embedding_rows_unchanged": True,
+            "stage2_new_embedding_rows_unchanged": (
+                stage2_embedding_hash_before == stage2_embedding_hash_after
+                if stage2_examples
+                else None
+            ),
         },
         "runtime": {
             "python": platform.python_version(),
@@ -775,6 +894,11 @@ def main() -> int:
             "adapter": str(args.output / "adapter"),
             "tokenizer": str(args.output / "tokenizer"),
             "embedding_init_plan": str(args.output / "embedding_init_plan.jsonl"),
+            "initial_stage1_output": (
+                str(args.resume_stage1_output)
+                if args.resume_stage1_output
+                else None
+            ),
         },
     }
     write_json(args.output / "run_manifest.json", manifest)

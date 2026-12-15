@@ -25,6 +25,16 @@
       "auto_class": "multimodal_lm",
       "architecture": "30.7B dense; text-only inputs in this experiment",
       "license": "Apache-2.0"
+    },
+    "gemma4-31b-2gpu": {
+      "model_id": "google/gemma-4-31B-it",
+      "revision": "842da3794eaa0b77d5f08bae87a17459d91ff475",
+      "auto_class": "multimodal_lm",
+      "architecture": "30.7B dense; text-only inputs with two-GPU model parallelism in the ordered full run",
+      "license": "Apache-2.0",
+      "gpu_count": 2,
+      "device_map": "balanced",
+      "stage_cuda_peer_copies": true
     }
   }
 }

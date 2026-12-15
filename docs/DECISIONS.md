@@ -855,3 +855,36 @@ and all 500 pairs at least twenty contexts. The Gemma minimum coverage-complete 
 is 10,000 rows. Aggregate counts and tier/SFT hashes are in
 `experiments/contextual_dora/failure_mined_exact_input_result_v7.json`; raw terms and
 SFT text remain ignored.
+
+## 31. Run the full two-model adaptation in ordered, separately testable phases
+
+**Date:** 2026-12-15
+
+**Decision:** Preserve the user-cancelled 10,000-context plus 2,000-remaining-row
+Gemma v7 run as a superseded fast pilot. The next run consumes the complete declared
+SFT rather than that prefix. Execute and test the models strictly in this order:
+Qwen4 stage 1, Gemma4 stage 1, Qwen4 stage 2, and Gemma4 stage 2. Slurm `afterok`
+dependencies enforce the order; a quality result is recorded but does not block the
+next declared phase.
+
+**Stage boundary:** Stage 1 trains every model-specific new-token embedding delta
+with language self-attention q/k/v/o DoRA on all 302,774 contextual rows for one
+epoch. Stage 2 loads that exact model's completed stage-1 adapter, freezes every
+embedding delta, and continues DoRA alone on all 128,106 previously unused remaining
+rows for one epoch. The SFT's legacy `general_replay` field remains unchanged for
+hash compatibility, but this phase is described as remaining-data training rather
+than as replay. It is not a fresh model and may not substitute another model's
+checkpoint.
+
+**Evaluation:** Test after each of the four phases on the same document-disjoint
+validation, held-out, and fixed TICO/WMT pilot suites under identical no-term/proper
+generation. Stage 1 records base, expanded-init, and trained predictions. Because
+base and expanded-init cannot change in stage 2, reuse their exact stage-1 prediction
+artifacts and generate only the new stage-2 trained predictions before paired
+summarization.
+
+**Execution evidence boundary:** Commit the phase-splitting implementation, exact
+resources, output template, and dependency launcher before submission. Outputs live
+under a new ignored `ordered-full/<chain-id>/` root, so no earlier input, adapter, or
+partial evaluation is overwritten. The declaration is
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v7.json`.
