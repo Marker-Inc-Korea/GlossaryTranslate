@@ -93,6 +93,17 @@ def count_literal(haystack: str, needle: str) -> int:
     return sum(1 for _match in pattern.finditer(normalized_haystack))
 
 
+def count_exact_literal(haystack: str, needle: str) -> int:
+    """Count case-sensitive model-input substrings with the usual ASCII boundary."""
+    if not needle:
+        return 0
+    ascii_start = needle[0].isascii() and needle[0].isalnum()
+    ascii_end = needle[-1].isascii() and needle[-1].isalnum()
+    prefix = r"(?<![A-Za-z0-9])" if ascii_start else ""
+    suffix = r"(?![A-Za-z0-9])" if ascii_end else ""
+    return sum(1 for _match in re.finditer(prefix + re.escape(needle) + suffix, haystack))
+
+
 def candidate_score(
     *,
     count: int,

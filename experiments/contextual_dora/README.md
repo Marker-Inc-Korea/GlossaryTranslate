@@ -381,6 +381,40 @@ preflight, split sizes, and clean tracked Git state before starting GPU training
 The fast Gemma launcher is
 `experiments/slurm/run_contextual_dora_v6_gemma_fast.sbatch`.
 
+## Exact-canonical v7 successor
+
+The ranked v6 tier-512 run is preserved but superseded. The v7 input policy starts
+from the same frozen 500 semantic pairs and enumerates every exact canonical source
+and expected-target spelling. A spelling already represented by one exact base-model
+token remains an unchanged old row. Every other spelling is added without ranking or
+a tier-size cap and retains decomposition-mean initialization.
+
+Observed corpus variants are not added in place of canonical selected terms. For SFT
+only, the builder replaces an already annotated observed span with the frozen pair's
+canonical spelling and retains the original row fingerprints as provenance. This
+ensures every new embedding receives contextual gradients while natural public data,
+general replay, validation evaluation, and held-out evaluation remain unchanged.
+The full declaration is `failure_mined_plan_v7_exact.json`.
+
+Prepare and validate both model inputs without a GPU:
+
+```bash
+sbatch --export=ALL,PROJECT_DIR="$PWD",CACHE_ROOT="$CACHE_ROOT" \
+  experiments/slurm/run_failure_exact_input_preparation_v7.sbatch
+```
+
+After the aggregate token counts and hashes are committed, submit the first fast
+Gemma run:
+
+```bash
+sbatch --export=ALL,PROJECT_DIR="$PWD",CACHE_ROOT="$CACHE_ROOT" \
+  experiments/slurm/run_contextual_dora_v7_exact_gemma_fast.sbatch
+```
+
+The launcher chooses the shortest 10,000--50,000-row prefix that exposes every new
+Gemma token and every semantic pair at least twenty times, then runs 2,000 natural
+replay rows. GPU execution remains Slurm-only.
+
 ## Scaled public-data successor
 
 The first TICO-only Qwen run stopped at its pretraining initialization gate before any

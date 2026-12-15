@@ -795,3 +795,46 @@ ordering and backfill, apply one shared model-independent source-plus-target lim
 1,200 characters. Keep the declared 302,774 contextual, 128,106 replay, and 4,500
 validation row counts, then require both tokenizers to pass the exact 2,048-token
 preflight on the resulting byte-identical SFT.
+
+## 30. Add every missing exact selected-term spelling without retraining old rows
+
+**Date:** 2026-12-15
+
+**Decision:** Preserve the frozen v6 set of 500 jointly difficult directional term
+pairs, but supersede its ranked 512-surface tokenizer tier with a separately named
+v7 exact-canonical experiment. For each model, enumerate every unique exact source
+and expected-target spelling in those pairs. If the base tokenizer already encodes a
+spelling as one non-special ID that decodes to the identical string, do not add it
+and keep that pre-existing embedding row frozen. Add every other spelling without a
+score, rank, or numeric tier cap, initialize it from the arithmetic mean of its
+original subtokens, and train every resulting new row with self-attention q/k/v/o
+DoRA. Qwen and Gemma may therefore have different new-row counts while retaining the
+same 500 semantic pairs and source data splits.
+
+**Context construction:** Some selected canonical spellings occur in the public
+parallel corpus only through case, inflection, or Unicode surface variants. A newly
+added exact token would receive no embedding gradient in such a row. Build v7 SFT
+copies by replacing only the term spans already linked to a frozen selected pair with
+that pair's exact canonical source and target spellings. Preserve the original
+public rows, fingerprints, documents, and v6 artifacts unchanged; record both the
+original and canonicalized SFT fingerprints. General replay remains natural and
+unchanged. Validation and held-out translation evaluation continue to use untouched
+natural rows.
+
+**Training and preservation:** The first v7 adaptation is Gemma4 on the shortest
+10,000--50,000-row canonicalized contextual prefix that exposes every one of the 500
+semantic pairs and every model-specific new token at least twenty times, followed by
+2,000 natural replay rows. Existing embedding rows remain frozen because they encode
+general-language tokens shared by many contexts; translation-specific adjustment for
+those terms is learned through DoRA rather than by globally moving their base vectors.
+The completed v6 Gemma tier-512 training and its user-cancelled evaluation remain
+preserved as a superseded pilot and are not reported as v7 evidence.
+
+**Execution:** Prepare both model inventories and SFT inputs through
+`experiments/slurm/run_failure_exact_input_preparation_v7.sbatch`. Commit aggregate
+counts and exact input hashes before any GPU submission, then use
+`experiments/slurm/run_contextual_dora_v7_exact_gemma_fast.sbatch`. Tokenizer
+round-trip, trainable scope, unchanged old rows, replay-stage new-row immutability,
+split isolation, and Slurm device placement remain blocking structural checks.
+Performance thresholds do not stop paired evaluation. Raw terms, contexts, adapters,
+and `.omx/` remain outside product commits.

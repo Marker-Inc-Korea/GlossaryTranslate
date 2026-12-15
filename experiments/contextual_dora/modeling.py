@@ -315,15 +315,18 @@ def expand_tokenizer(
     base_vocab_size: int | None = None,
 ) -> list[dict[str, Any]]:
     rows = list(read_jsonl(tier_path))
-    if len(rows) not in {64, 128, 256, 512}:
-        raise ValueError(f"unsupported or incomplete tier size: {len(rows)}")
+    if not rows:
+        raise ValueError("tokenizer expansion tier must not be empty")
+    tokens = [str(row["token"]) for row in rows]
+    if len(tokens) != len(set(tokens)):
+        raise ValueError("tokenizer expansion tier contains duplicate tokens")
     if base_vocab_size is not None:
         _fill_reserved_token_ids(
             tokenizer,
             target_size=base_vocab_size,
             tokenizers=tokenizers,
         )
-    requested = [_added_token(tokenizers, str(row["token"])) for row in rows]
+    requested = [_added_token(tokenizers, token) for token in tokens]
     base_vocab_size = tokenizer_effective_vocab_size(tokenizer)
     added_count = tokenizer.add_tokens(requested)
     if added_count != len(rows):

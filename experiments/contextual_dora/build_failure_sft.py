@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 from experiments.contextual_dora.build_scaled_sft import _matched_tokens, _patterns
 from experiments.contextual_dora.build_sft import SYSTEM_TEMPLATE
 from experiments.contextual_dora.common import (
+    count_exact_literal,
     normalize_text,
     read_json,
     read_jsonl,
@@ -33,6 +35,14 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--replay", type=Path, required=True)
     parser.add_argument("--tier", type=Path, required=True)
     parser.add_argument("--candidate-summary", type=Path, required=True)
+    parser.add_argument(
+        "--canonical-pairs",
+        type=Path,
+        help=(
+            "optional frozen selected-pair file whose exact source/target spellings "
+            "replace annotated observed variants in contextual SFT rows"
+        ),
+    )
     parser.add_argument("--evaluation-config", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--manifest", type=Path, required=True)
@@ -139,17 +149,134 @@ def _token_lookup(tokens: Iterable[str]) -> dict[str, str]:
 
 
 def _annotation_tokens(
-    row: Mapping[str, Any], lookup: Mapping[str, str]
+    row: Mapping[str, Any],
+    lookup: Mapping[str, str],
+    pair_tokens: Mapping[str, tuple[str, ...]] | None = None,
 ) -> list[str]:
-    matched = {
-        lookup[normalized]
-        for term in row.get("proper_terms") or ()
-        if isinstance(term, Mapping)
-        for key in ("source", "target")
-        if (value := term.get(key))
-        if (normalized := normalize_text(str(value))) in lookup
-    }
+    matched = set()
+    if not pair_tokens:
+        matched = {
+            lookup[normalized]
+            for term in row.get("proper_terms") or ()
+            if isinstance(term, Mapping)
+            for key in ("source", "target")
+            if (value := term.get(key))
+            if (normalized := normalize_text(str(value))) in lookup
+        }
+    if pair_tokens:
+        source = str(row.get("source") or "")
+        target = str(row.get("target") or row.get("reference") or "")
+        pair_ids = {
+            str(term.get("pair_id") or "")
+            for term in row.get("proper_terms") or ()
+            if isinstance(term, Mapping) and term.get("pair_id")
+        }
+        matched.update(
+            token
+            for pair_id in pair_ids
+            for token in pair_tokens.get(pair_id, ())
+            if count_exact_literal(source, token)
+            or count_exact_literal(target, token)
+        )
     return sorted(matched)
+
+
+def _tier_pair_tokens(
+    tier_rows: Iterable[Mapping[str, Any]],
+) -> dict[str, tuple[str, ...]]:
+    by_pair: dict[str, list[str]] = defaultdict(list)
+    for row in tier_rows:
+        token = str(row["token"])
+        for pair_id in row.get("pair_ids") or ():
+            pair_id = str(pair_id)
+            if token not in by_pair[pair_id]:
+                by_pair[pair_id].append(token)
+    return {pair_id: tuple(tokens) for pair_id, tokens in by_pair.items()}
+
+
+def _replace_annotated_surfaces(
+    text: str, replacements: Iterable[tuple[str, str]]
+) -> str:
+    mapping: dict[str, str] = {}
+    for observed, canonical in replacements:
+        if not observed or not canonical:
+            raise ValueError("canonicalization surfaces must not be empty")
+        if observed in mapping and mapping[observed] != canonical:
+            raise ValueError("one observed surface maps to multiple canonical terms")
+        mapping[observed] = canonical
+
+    spans = []
+    for observed, canonical in mapping.items():
+        ascii_start = observed[0].isascii() and observed[0].isalnum()
+        ascii_end = observed[-1].isascii() and observed[-1].isalnum()
+        prefix = r"(?<![A-Za-z0-9])" if ascii_start else ""
+        suffix = r"(?![A-Za-z0-9])" if ascii_end else ""
+        matches = list(re.finditer(prefix + re.escape(observed) + suffix, text))
+        if not matches:
+            raise ValueError("annotated observed surface is absent from model input")
+        spans.extend(
+            (match.start(), match.end(), canonical) for match in matches
+        )
+    spans.sort(key=lambda item: (item[0], -(item[1] - item[0]), item[2]))
+    selected = []
+    cursor = -1
+    for span in spans:
+        if span[0] < cursor:
+            continue
+        selected.append(span)
+        cursor = span[1]
+    pieces = []
+    cursor = 0
+    for start, end, canonical in selected:
+        pieces.extend((text[cursor:start], canonical))
+        cursor = end
+    pieces.append(text[cursor:])
+    return "".join(pieces)
+
+
+def canonicalize_context_row(
+    row: Mapping[str, Any],
+    canonical_pairs: Mapping[str, tuple[str, str]],
+) -> dict[str, Any]:
+    source_replacements = []
+    target_replacements = []
+    canonical_terms = []
+    pair_ids = []
+    for term in row.get("proper_terms") or ():
+        if not isinstance(term, Mapping) or not term.get("pair_id"):
+            continue
+        pair_id = str(term["pair_id"])
+        if pair_id not in canonical_pairs:
+            raise ValueError(f"context references an unselected pair_id: {pair_id}")
+        canonical_source, canonical_target = canonical_pairs[pair_id]
+        source_replacements.append((str(term["source"]), canonical_source))
+        target_replacements.append((str(term["target"]), canonical_target))
+        canonical_terms.append(
+            {
+                **dict(term),
+                "source": canonical_source,
+                "target": canonical_target,
+            }
+        )
+        pair_ids.append(pair_id)
+    if not pair_ids:
+        return dict(row)
+    original_source = str(row["source"])
+    original_target = str(row.get("target") or row.get("reference") or "")
+    source = _replace_annotated_surfaces(original_source, source_replacements)
+    target = _replace_annotated_surfaces(original_target, target_replacements)
+    return {
+        **dict(row),
+        "source": source,
+        "target": target,
+        "reference": target,
+        "source_sha256": text_fingerprint(source),
+        "target_sha256": text_fingerprint(target),
+        "proper_terms": canonical_terms,
+        "original_source_sha256": str(row["source_sha256"]),
+        "original_target_sha256": str(row["target_sha256"]),
+        "canonicalized_term_pair_ids": sorted(set(pair_ids)),
+    }
 
 
 def _within_combined_character_limit(
@@ -174,7 +301,7 @@ def _sft_payload(
             if isinstance(term, Mapping) and term.get("pair_id")
         }
     )
-    return {
+    payload = {
         "id": row["id"],
         "task": "translation",
         "split": "validation" if stage == "validation" else "train",
@@ -197,6 +324,15 @@ def _sft_payload(
         "matched_term_pair_ids": term_pair_ids,
         "is_replay": stage == "general_replay",
     }
+    if row.get("canonicalized_term_pair_ids"):
+        payload.update(
+            {
+                "canonicalized_term_pair_ids": row["canonicalized_term_pair_ids"],
+                "original_source_sha256": row["original_source_sha256"],
+                "original_target_sha256": row["original_target_sha256"],
+            }
+        )
+    return payload
 
 
 def _coverage_first(
@@ -348,15 +484,22 @@ def _direction(row: Mapping[str, Any]) -> str:
 
 
 def _evaluation_record(
-    row: Mapping[str, Any], upstream: str, token_lookup: Mapping[str, str]
+    row: Mapping[str, Any],
+    upstream: str,
+    token_lookup: Mapping[str, str],
+    evaluation_pair_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     proper_terms = [
         dict(term)
         for term in row.get("proper_terms") or ()
         if isinstance(term, Mapping)
-        if any(
-            normalize_text(str(term.get(key) or "")) in token_lookup
-            for key in ("source", "target")
+        if (
+            str(term.get("pair_id") or "") in evaluation_pair_ids
+            if evaluation_pair_ids is not None
+            else any(
+                normalize_text(str(term.get(key) or "")) in token_lookup
+                for key in ("source", "target")
+            )
         )
     ]
     if not proper_terms:
@@ -386,10 +529,21 @@ def _write_evaluation_studies(
     label: str,
     per_direction: int,
     seed: int,
+    pair_tokens: Mapping[str, tuple[str, ...]] | None = None,
+    evaluation_pair_ids: set[str] | None = None,
 ) -> dict[str, int]:
     by_direction: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
-        if _annotation_tokens(row, token_lookup):
+        row_pair_ids = {
+            str(term.get("pair_id") or "")
+            for term in row.get("proper_terms") or ()
+            if isinstance(term, Mapping) and term.get("pair_id")
+        }
+        if (
+            bool(row_pair_ids.intersection(evaluation_pair_ids))
+            if evaluation_pair_ids is not None
+            else bool(_annotation_tokens(row, token_lookup, pair_tokens))
+        ):
             by_direction[_direction(row)].append(row)
     output_dir.mkdir(parents=True, exist_ok=False)
     config = []
@@ -409,7 +563,15 @@ def _write_evaluation_studies(
         path = output_dir / f"{direction}.jsonl"
         write_jsonl(
             path,
-            (_evaluation_record(row, label, token_lookup) for row in selected),
+            (
+                _evaluation_record(
+                    row,
+                    label,
+                    token_lookup,
+                    evaluation_pair_ids,
+                )
+                for row in selected
+            ),
         )
         counts[direction] = len(selected)
         config.append(
@@ -444,6 +606,8 @@ def build_failure_sft(
     pilot_min_contexts_per_pair: int = 0,
     include_all_focused_contexts: bool = False,
     max_combined_characters: int | None = None,
+    pair_tokens: Mapping[str, tuple[str, ...]] | None = None,
+    canonical_pairs: Mapping[str, tuple[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     if stage1_rows < len(tokens) or stage2_rows < 1 or validation_count < len(tokens):
         raise ValueError("declared stage sizes cannot cover the complete token tier")
@@ -451,10 +615,17 @@ def build_failure_sft(
     train_documents = {str(row["document_id"]) for row in focused_train}
     contextual = []
     used_bilingual = set()
-    for row in focused_train:
+    for original_row in focused_train:
+        row = (
+            canonicalize_context_row(original_row, canonical_pairs)
+            if canonical_pairs
+            else original_row
+        )
         if not _within_combined_character_limit(row, max_combined_characters):
             continue
-        matched = _annotation_tokens(row, lookup)
+        if row["source_sha256"] in fixed_evaluation_hashes:
+            raise ValueError("canonicalized train source overlaps fixed evaluation")
+        matched = _annotation_tokens(row, lookup, pair_tokens)
         if not matched and not include_all_focused_contexts:
             continue
         key = (row["source_sha256"], row["target_sha256"])
@@ -538,10 +709,15 @@ def build_failure_sft(
     stage2 = replay[stage1_replay_count:required_replay]
 
     validation = []
-    for row in validation_rows:
+    for original_row in validation_rows:
+        row = (
+            canonicalize_context_row(original_row, canonical_pairs)
+            if canonical_pairs
+            else original_row
+        )
         if not _within_combined_character_limit(row, max_combined_characters):
             continue
-        matched = _annotation_tokens(row, lookup)
+        matched = _annotation_tokens(row, lookup, pair_tokens)
         if matched:
             validation.append(_sft_payload(row, matched, stage="validation"))
     validation = _coverage_first(
@@ -581,9 +757,19 @@ def main() -> int:
     )
     if not declared_tier or not declared_tier.get("complete"):
         raise SystemExit("tier is not complete in candidate_summary")
-    tokens = [str(row["token"]) for row in read_jsonl(args.tier)]
-    if len(tokens) not in {64, 128, 256, 512}:
-        raise SystemExit(f"unsupported tier size: {len(tokens)}")
+    tier_rows = list(read_jsonl(args.tier))
+    tokens = [str(row["token"]) for row in tier_rows]
+    if not tokens or len(tokens) != len(set(tokens)):
+        raise SystemExit("tier must contain unique tokens and must not be empty")
+    pair_tokens = _tier_pair_tokens(tier_rows)
+    canonical_pairs = None
+    if args.canonical_pairs:
+        canonical_pairs = {
+            str(row["pair_id"]): (str(row["source"]), str(row["target"]))
+            for row in read_jsonl(args.canonical_pairs)
+        }
+        if not canonical_pairs:
+            raise SystemExit("canonical pair input is empty")
 
     focused_manifest = read_json(args.focused_manifest)
     if focused_manifest.get("data_sufficiency", {}).get("status") != "PASS":
@@ -632,6 +818,8 @@ def main() -> int:
         pilot_min_contexts_per_pair=args.pilot_min_contexts_per_pair,
         include_all_focused_contexts=args.include_all_focused_contexts,
         max_combined_characters=args.max_combined_characters,
+        pair_tokens=pair_tokens,
+        canonical_pairs=canonical_pairs,
     )
     write_jsonl(args.output, rows)
 
@@ -644,6 +832,7 @@ def main() -> int:
         label="failure-mined validation",
         per_direction=args.eval_per_direction,
         seed=args.seed,
+        evaluation_pair_ids=set(canonical_pairs) if canonical_pairs else None,
     )
     heldout_counts = _write_evaluation_studies(
         focused_test,
@@ -653,6 +842,7 @@ def main() -> int:
         label="failure-mined held-out test",
         per_direction=args.eval_per_direction,
         seed=args.seed,
+        evaluation_pair_ids=set(canonical_pairs) if canonical_pairs else None,
     )
 
     stage_counts = Counter(str(row["stage"]) for row in rows)
@@ -745,6 +935,16 @@ def main() -> int:
         "assistant_only_loss": True,
         "all_focused_contexts_eligible_for_stage1": args.include_all_focused_contexts,
         "max_combined_characters": args.max_combined_characters,
+        "canonicalized_contexts": canonical_pairs is not None,
+        "canonical_pairs": (
+            {
+                "path": str(args.canonical_pairs),
+                "sha256": sha256_file(args.canonical_pairs),
+                "pairs": len(canonical_pairs or {}),
+            }
+            if args.canonical_pairs
+            else None
+        ),
         "evaluation_overlap_count": 0,
         "document_overlap_count": 0,
         "tier": {"path": str(args.tier), "sha256": tier_sha256},

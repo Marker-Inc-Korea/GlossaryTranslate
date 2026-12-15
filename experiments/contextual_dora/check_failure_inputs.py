@@ -49,8 +49,8 @@ def check_failure_inputs(
     expected_semantic_pairs: int | None = None,
     expected_min_pilot_contexts_per_pair: int | None = None,
 ) -> dict[str, Any]:
-    if expected_tier_size not in {64, 128, 256, 512}:
-        raise ValueError(f"unsupported expected tier size: {expected_tier_size}")
+    if expected_tier_size < 1:
+        raise ValueError("expected tier size must be positive")
     if min(
         expected_stage1_rows,
         expected_stage2_rows,

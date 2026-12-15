@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "scope": "Uncapped exact-canonical tokenizer expansion for the frozen v6 shared 500-pair experiment",
+  "predecessor_preservation": "All v1-v6 data, model outputs, adapters, and partial evaluations remain unchanged. The completed v6 Gemma tier-512 training and its user-cancelled evaluation remain preserved under their original ignored run path and are not a v7 result.",
+  "frozen_inputs": {
+    "selected_semantic_pairs": 500,
+    "selected_pair_path": "results/contextual-dora-failure-mined-v6/selection/shared-500-pairs.jsonl",
+    "selected_pair_sha256": "b5a71ee02dc81086cfeb1d25545003f693860bba3329d5f11c1bfa85539f25d6",
+    "data_root": "results/contextual-dora-failure-mined-v6/data",
+    "train_rows_per_model": 1940292,
+    "validation_rows_per_model": 227551,
+    "test_rows_per_model": 195270,
+    "same_semantic_pairs_splits_and_context_pool_for_both_models": true
+  },
+  "models": {
+    "qwen4-35b-a3b": {
+      "model_id": "Qwen/Qwen4-35B-A3B",
+      "revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+      "tokenizer_subfolder": "tokenizer-compat",
+      "base_embedding_rows": 248320,
+      "gpu_count": 2,
+      "role": "prepare exact-term inputs now; train after the first Gemma result"
+    },
+    "gemma4-31b": {
+      "model_id": "google/gemma-4-31B-it",
+      "revision": "842da3794eaa0b77d5f08bae87a17459d91ff475",
+      "gpu_count": 1,
+      "role": "first fast adaptation"
+    }
+  },
+  "token_policy": {
+    "inventory": "Every unique exact source and target spelling in the frozen 500 selected directional pairs",
+    "existing_definition": "Base tokenization returns one non-special ID and decoding that ID reproduces the exact string",
+    "existing_action": "Do not add the token and do not train its pre-existing embedding row",
+    "missing_action": "Add every other exact canonical spelling and train every resulting new embedding row",
+    "ranking_or_cap": false,
+    "model_specific_new_token_counts": true,
+    "initialization": "Arithmetic mean of the original base-tokenizer subtoken embedding rows",
+    "context_remedy": "Replace only annotated observed source and target term spans with their frozen canonical selected-pair spellings in SFT copies; preserve original public rows and hashes unchanged",
+    "minimum_stage1_contexts_per_new_token": 20,
+    "minimum_validation_contexts_per_new_token": 1
+  },
+  "training": {
+    "stage1": "New-token input/output embedding deltas plus language self-attention q/k/v/o DoRA",
+    "stage2": "Freeze new-token embeddings and continue q/k/v/o DoRA on general replay",
+    "epochs_per_stage": 1,
+    "dora_rank": 16,
+    "dora_alpha": 32,
+    "dora_dropout": 0.05,
+    "dora_learning_rate": 0.00006,
+    "embedding_learning_rate": 0.00003,
+    "gradient_accumulation": 16,
+    "maximum_sequence_length": 2048,
+    "maximum_source_plus_target_characters": 1200,
+    "full_contextual_rows": 302774,
+    "full_replay_rows": 128106,
+    "full_validation_rows": 4500,
+    "first_gemma_contextual_rows": "Shortest prefix from 10000 through 50000 that gives every frozen semantic pair and every Gemma new token at least 20 contexts",
+    "first_gemma_replay_rows": 2000,
+    "first_gemma_validation_rows": 256
+  },
+  "evaluation": {
+    "variants": [
+      "base",
+      "expanded_init",
+      "contextual_trained"
+    ],
+    "modes": [
+      "no_term",
+      "proper"
+    ],
+    "same_model_revision_prompts_decoding_and_evaluation_rows_within_each_comparison": true,
+    "quality_threshold_stops_execution": false
+  },
+  "blocking_structural_checks": [
+    "all selected missing exact spellings are included without a tier cap",
+    "every new token passes standalone, sentence-context, save, and reload round-trip",
+    "every new token occurs at least twenty times in the selected stage-1 prefix",
+    "only new-token embedding deltas and language self-attention q/k/v/o DoRA are trainable",
+    "pre-existing input and output embedding rows remain byte-identical",
+    "new-token rows remain byte-identical during DoRA-only replay",
+    "train, validation, test, mining, and fixed-evaluation document boundaries remain disjoint",
+    "CUDA execution uses only Slurm-assigned devices"
+  ],
+  "execution": {
+    "ignored_output_root": "results/contextual-dora-failure-mined-v7-exact",
+    "input_preparation": "experiments/slurm/run_failure_exact_input_preparation_v7.sbatch",
+    "training_entrypoint": "experiments/slurm/run_contextual_dora_v7_exact.sh",
+    "first_training_submission": "experiments/slurm/run_contextual_dora_v7_exact_gemma_fast.sbatch",
+    "commit_input_hashes_before_gpu_submission": true,
+    "external_hosted_llm_api": false,
+    "gpu_policy": "Slurm only"
+  }
+}

@@ -19,8 +19,10 @@ from experiments.contextual_dora.build_failure_expansion_plan import (
     build_expansion_plan,
 )
 from experiments.contextual_dora.build_failure_sft import (
+    _annotation_tokens,
     _within_combined_character_limit,
     build_failure_sft,
+    canonicalize_context_row,
 )
 from experiments.contextual_dora.build_full_failure_mining_input import (
     build_failure_mining_input,
@@ -50,12 +52,18 @@ from experiments.contextual_dora.common import (
     assert_training_rows,
     candidate_is_eligible,
     candidate_score,
+    count_exact_literal,
     count_literal,
     read_jsonl,
     sha256_file,
     text_fingerprint,
 )
 from experiments.contextual_dora.evaluate import generation_eos_token_ids
+from experiments.contextual_dora.exact_term_inventory import (
+    build_exact_inventory,
+    canonical_surfaces,
+    is_exact_existing_token,
+)
 from experiments.contextual_dora.expand_failure_contexts import (
     PairMatcher,
     _matched_surface,
@@ -158,6 +166,98 @@ def test_failure_sft_shared_character_limit_excludes_long_rows() -> None:
     )
     with pytest.raises(ValueError, match="must be positive"):
         _within_combined_character_limit({"source": "a", "target": "b"}, 0)
+
+
+def test_exact_literal_matching_preserves_case_and_ascii_boundaries() -> None:
+    assert count_exact_literal("Use Alpha here.", "Alpha") == 1
+    assert count_exact_literal("Use alpha here.", "Alpha") == 0
+    assert count_exact_literal("AlphaBeta", "Alpha") == 0
+
+
+def test_pair_linked_annotation_requires_exact_canonical_surface() -> None:
+    lookup = {"Alpha": "Alpha"}
+    pair_tokens = {"pair-a": ("Alpha",)}
+    exact = {
+        "source": "Use Alpha here.",
+        "target": "Traducción.",
+        "proper_terms": [{"pair_id": "pair-a", "source": "alpha"}],
+    }
+    case_variant = {**exact, "source": "Use alpha here."}
+
+    assert _annotation_tokens(exact, lookup, pair_tokens) == ["Alpha"]
+    assert _annotation_tokens(case_variant, lookup, pair_tokens) == []
+
+
+def test_context_canonicalization_inserts_exact_selected_spellings() -> None:
+    row = _failure_sft_context(
+        "train-a",
+        "train",
+        "doc-a",
+        "Use alpha here.",
+        "Use alfa aquí.",
+        "alpha",
+        "alfa",
+    )
+    row["proper_terms"][0]["pair_id"] = "pair-a"
+
+    canonical = canonicalize_context_row(row, {"pair-a": ("Alpha", "Alfa")})
+
+    assert canonical["source"] == "Use Alpha here."
+    assert canonical["target"] == "Use Alfa aquí."
+    assert canonical["source_sha256"] == text_fingerprint(canonical["source"])
+    assert canonical["original_source_sha256"] == row["source_sha256"]
+    assert canonical["proper_terms"][0]["source"] == "Alpha"
+
+
+def test_exact_inventory_keeps_every_missing_canonical_surface() -> None:
+    class FakeTokenizer:
+        all_special_ids: list[int] = []
+
+        def encode(self, token: str, add_special_tokens: bool = False) -> list[int]:
+            assert add_special_tokens is False
+            return {"Alpha": [1], "Alfa": [2, 3], "Beta": [4, 5], "Béta": [6, 7]}[
+                token
+            ]
+
+        def decode(self, ids: list[int], **_kwargs: object) -> str:
+            return "Alpha" if ids == [1] else ""
+
+    selected = [
+        {"joint_rank": 1, "pair_id": "a", "source": "Alpha", "target": "Alfa"},
+        {"joint_rank": 2, "pair_id": "b", "source": "Beta", "target": "Béta"},
+    ]
+    train = [
+        _failure_sft_context(
+            "train-a", "train", "doc-a", "Alpha", "Alfa", "Alpha", "Alfa"
+        ),
+        _failure_sft_context(
+            "train-b", "train", "doc-b", "Beta", "Béta", "Beta", "Béta"
+        ),
+    ]
+    train[0]["proper_terms"][0]["pair_id"] = "a"
+    train[1]["proper_terms"][0]["pair_id"] = "b"
+    validation = [dict(row, split="validation") for row in train]
+
+    rows, summary = build_exact_inventory(
+        selected_pairs=selected,
+        train_rows=train,
+        validation_rows=validation,
+        tokenizer=FakeTokenizer(),
+        minimum_train_contexts=1,
+        minimum_validation_contexts=1,
+    )
+
+    assert [row["token"] for row in canonical_surfaces(selected)] == [
+        "Alpha",
+        "Alfa",
+        "Beta",
+        "Béta",
+    ]
+    assert is_exact_existing_token(FakeTokenizer(), "Alpha") == (True, [1])
+    assert {row["token"] for row in rows} == {"Alfa", "Beta", "Béta"}
+    assert summary["exact_existing_surfaces"] == 1
+    assert summary["missing_exact_surfaces"] == 3
+    assert summary["complete"] is True
 
 
 def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
@@ -2837,13 +2937,13 @@ def test_sft_manifest_validation_checks_data_and_tier_hashes(tmp_path: Path) -> 
         validate_sft_manifest(manifest, sft_path=sft, tier_path=tier)
 
 
-def test_failure_input_check_accepts_declared_non64_tier(tmp_path: Path) -> None:
+def test_failure_input_check_accepts_arbitrary_positive_tier(tmp_path: Path) -> None:
     tier = tmp_path / "tier.jsonl"
     sft = tmp_path / "sft.jsonl"
     validation = tmp_path / "validation.json"
     heldout = tmp_path / "heldout.json"
     tier.write_text(
-        "".join(json.dumps({"token": f"term-{index}"}) + "\n" for index in range(128)),
+        "".join(json.dumps({"token": f"term-{index}"}) + "\n" for index in range(73)),
         encoding="utf-8",
     )
     sft.write_text('{"id":"row"}\n', encoding="utf-8")
@@ -2878,7 +2978,7 @@ def test_failure_input_check_accepts_declared_non64_tier(tmp_path: Path) -> None
             {
                 "focused_data": {"train": {"sha256": focused_train_hash}},
                 "tier": {"sha256": sha256_file(tier)},
-                "tier_size": 128,
+                "tier_size": 73,
                 "output": {"sha256": sha256_file(sft)},
                 "evaluation_overlap_count": 0,
                 "document_overlap_count": 0,
@@ -2907,8 +3007,8 @@ def test_failure_input_check_accepts_declared_non64_tier(tmp_path: Path) -> None
                 "passed": True,
                 "tier": {"sha256": sha256_file(tier)},
                 "sft": {"sha256": sha256_file(sft)},
-                "new_token_count": 128,
-                "new_tokens_observed_in_stage1": 128,
+                "new_token_count": 73,
+                "new_tokens_observed_in_stage1": 73,
                 "selected": {"contextual": 8_000},
                 "stage1_context_coverage": {
                     "required_min_per_token": 20,
@@ -2928,7 +3028,7 @@ def test_failure_input_check_accepts_declared_non64_tier(tmp_path: Path) -> None
         tokenization_preflight_path=tokenization,
         validation_config_path=validation,
         heldout_config_path=heldout,
-        expected_tier_size=128,
+        expected_tier_size=73,
         expected_stage1_rows=50_000,
         expected_stage2_rows=10_000,
         expected_validation_rows=512,

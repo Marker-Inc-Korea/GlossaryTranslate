@@ -205,6 +205,21 @@ source-plus-target rows over 1,200 characters before deterministic ordering and
 backfill, keeping both models' SFT bytes identical rather than truncating one model's
 input independently.
 
+The subsequent v6 Gemma tier-512 optimizer run completed, but the user cancelled its
+evaluation after finding that the tier mixed canonical selected-term spellings with
+ranked observed variants and did not include every missing exact canonical spelling.
+Its adapter and partial evaluations remain preserved under the original ignored v6
+run path; no v6 quality result is claimed. A separately named v7 exact-canonical
+successor keeps the same 500 semantic pairs and data splits. It adds every exact
+selected source or expected-target spelling that is not already one exact model token,
+without ranking or a tier cap. Existing single-token rows remain frozen, while every
+new row is mean-initialized and jointly trained with q/k/v/o DoRA. Because some exact
+spellings otherwise have no natural model-input occurrence, v7 creates auditable SFT
+copies that replace only already annotated term spans with their frozen canonical
+spellings; original public contexts remain unchanged. Both model inputs are prepared
+first, then the shortest coverage-complete Gemma run is submitted after aggregate
+input hashes are committed.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
@@ -247,8 +262,8 @@ input independently.
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Complete the 250-document incremental v6 mining chain at the unchanged 4-of-10
-   rule and run the declared fast Gemma4 adaptation before the later Qwen4 comparison.
+6. Complete the v7 exact-canonical input preparation, commit its aggregate hashes,
+   and run the declared fast Gemma4 adaptation before the later Qwen4 comparison.
 
 ## Starting a new OMX session
 
