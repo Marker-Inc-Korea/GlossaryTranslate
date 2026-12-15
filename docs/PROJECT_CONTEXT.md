@@ -241,6 +241,13 @@ continues each model's own adapter on all 128,106 previously unused rows with th
 embedding deltas frozen. Exact resources and output paths are recorded in
 `experiments/contextual_dora/failure_mined_ordered_training_plan_v7.json`.
 
+The first ordered Qwen4 submission stopped during mean initialization before data
+tokenization or an optimizer step because an index tensor was copied directly
+between the two GPUs holding the untied input and output embedding modules. Its three
+unstarted dependents were cancelled. The failed chain is preserved; the replacement
+constructs device-local index tensors and validates ID bounds before resubmission.
+See `experiments/contextual_dora/failure_mined_ordered_training_attempt_v7.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0

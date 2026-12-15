@@ -389,16 +389,37 @@ def initialize_mean_embeddings(model: Any, plan: Iterable[Mapping[str, Any]], to
         raise ValueError("model has no output embedding module")
     output_weight = output_module.weight
     tied = input_weight.data_ptr() == output_weight.data_ptr()
+    maximum_old_id = max(
+        int(value) for row in plan_rows for value in row["old_subtoken_ids"]
+    )
+    maximum_new_id = max(int(row["new_id"]) for row in plan_rows)
+    for name, weight in (("input", input_weight), ("output", output_weight)):
+        if maximum_old_id >= int(weight.shape[0]):
+            raise ValueError(
+                f"{name} embedding has {weight.shape[0]} rows but initialization "
+                f"references old token ID {maximum_old_id}"
+            )
+        if maximum_new_id >= int(weight.shape[0]):
+            raise ValueError(
+                f"{name} embedding has {weight.shape[0]} rows but initialization "
+                f"writes new token ID {maximum_new_id}"
+            )
     with torch.no_grad():
         for row in plan_rows:
             new_id = int(row["new_id"])
+            old_subtoken_ids = [int(value) for value in row["old_subtoken_ids"]]
             old_ids = torch.tensor(
-                [int(value) for value in row["old_subtoken_ids"]],
+                old_subtoken_ids,
                 device=input_weight.device,
             )
             input_weight[new_id].copy_(input_weight.index_select(0, old_ids).mean(dim=0))
             if not tied:
-                output_ids = old_ids.to(output_weight.device)
+                # Construct indices on the destination device. A direct GPU-to-GPU
+                # tensor copy is not reliable on every scheduler-assigned topology.
+                output_ids = torch.tensor(
+                    old_subtoken_ids,
+                    device=output_weight.device,
+                )
                 output_weight[new_id].copy_(
                     output_weight.index_select(0, output_ids).mean(dim=0)
                 )
@@ -422,12 +443,16 @@ def verify_mean_embeddings(
     with torch.no_grad():
         for row in plan:
             new_id = int(row["new_id"])
-            old_ids = torch.tensor(row["old_subtoken_ids"], device=input_weight.device)
+            old_subtoken_ids = [int(value) for value in row["old_subtoken_ids"]]
+            old_ids = torch.tensor(old_subtoken_ids, device=input_weight.device)
             expected_input = input_weight.index_select(0, old_ids).mean(dim=0)
             if not torch.allclose(input_weight[new_id], expected_input, atol=atol, rtol=0):
                 raise ValueError(f"input mean initialization failed at token ID {new_id}")
             if not tied:
-                output_ids = old_ids.to(output_weight.device)
+                output_ids = torch.tensor(
+                    old_subtoken_ids,
+                    device=output_weight.device,
+                )
                 expected_output = output_weight.index_select(0, output_ids).mean(dim=0)
                 if not torch.allclose(
                     output_weight[new_id], expected_output, atol=atol, rtol=0

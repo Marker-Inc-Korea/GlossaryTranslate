@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "status": "FAILED_BEFORE_OPTIMIZER_STEP",
+  "chain_id": "ordered-full-945cb3e941a5",
+  "git_commit": "945cb3e941a50bd2a7df22eb1acd5f185d944cba",
+  "jobs": {
+    "qwen4_stage1": {
+      "slurm_job_id": "16489",
+      "state": "FAILED",
+      "elapsed": "00:01:12",
+      "failure_phase": "mean initialization before SFT tokenization or optimizer construction"
+    },
+    "gemma4_stage1": {
+      "slurm_job_id": "16490",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "16491",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "16492",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    }
+  },
+  "cause": "The untied Qwen4 input and output embeddings were placed on different GPUs. Mean initialization created old-token indices on the input-embedding GPU and copied that CUDA index tensor directly to the output-head GPU, where index_select raised a device-side assertion.",
+  "remedy": "Construct separate integer index tensors directly on each embedding weight's destination device and validate old/new token ID bounds before any CUDA index_select.",
+  "optimizer_updates": 0,
+  "preservation": "The ignored failed chain output and Slurm log remain unchanged and are not reused"
+}

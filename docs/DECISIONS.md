@@ -888,3 +888,13 @@ resources, output template, and dependency launcher before submission. Outputs l
 under a new ignored `ordered-full/<chain-id>/` root, so no earlier input, adapter, or
 partial evaluation is overwritten. The declaration is
 `experiments/contextual_dora/failure_mined_ordered_training_plan_v7.json`.
+
+**First submission:** The first Qwen4 stage-1 job (`16489`) stopped before SFT
+tokenization or any optimizer update. Qwen4 placed its untied input embedding and
+output head on different assigned GPUs; copying the CUDA token-index tensor directly
+between those devices caused `index_select` to raise a device-side assertion during
+mean initialization. Cancel the three unstarted dependent jobs and preserve the
+failed chain. Construct independent index tensors directly on each destination
+device, check every old and new ID against both embedding row counts, and submit a
+new chain only after committing that remedy. Aggregate attempt evidence is in
+`experiments/contextual_dora/failure_mined_ordered_training_attempt_v7.json`.
