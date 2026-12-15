@@ -846,3 +846,12 @@ round-trip, trainable scope, unchanged old rows, replay-stage new-row immutabili
 split isolation, and Slurm device placement remain blocking structural checks.
 Performance thresholds do not stop paired evaluation. Raw terms, contexts, adapters,
 and `.omx/` remain outside product commits.
+
+**Input evidence:** CPU Slurm job `16404` completed from commit `7594372`. The 500
+pairs contain 871 unique canonical spellings. Qwen4 classifies 246 as exact existing
+tokens and 625 as missing; Gemma4 classifies 269 as existing and 602 as missing. Both
+uncapped tiers pass round-trip and the 50,000-row input prefix gives every new token
+and all 500 pairs at least twenty contexts. The Gemma minimum coverage-complete prefix
+is 10,000 rows. Aggregate counts and tier/SFT hashes are in
+`experiments/contextual_dora/failure_mined_exact_input_result_v7.json`; raw terms and
+SFT text remain ignored.

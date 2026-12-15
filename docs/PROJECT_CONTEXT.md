@@ -220,6 +220,17 @@ spellings; original public contexts remain unchanged. Both model inputs are prep
 first, then the shortest coverage-complete Gemma run is submitted after aggregate
 input hashes are committed.
 
+The v7 CPU preparation completed in Slurm job `16404`. The frozen 500 pairs contain
+871 unique canonical source/target spellings. Qwen4 already has 246 as exact tokens
+and will add 625; Gemma4 already has 269 and will add 602. Every new surface and all
+500 pairs have at least twenty contexts in the deterministic 50,000-row pilot prefix,
+both tokenizers pass round-trip, and the maximum observed sequence lengths are 697
+and 709 against the 2,048 limit. Fifty new surfaces per model have no naturally exact
+training spelling and therefore rely on the declared annotated-span canonicalization.
+For Gemma, the shortest prefix satisfying the same twenty-context floors is exactly
+10,000 rows. Exact hashes are committed in
+`experiments/contextual_dora/failure_mined_exact_input_result_v7.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0

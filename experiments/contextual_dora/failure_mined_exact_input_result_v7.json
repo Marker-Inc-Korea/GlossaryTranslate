@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "source_selection_sha256": "b5a71ee02dc81086cfeb1d25545003f693860bba3329d5f11c1bfa85539f25d6",
+  "selected_semantic_pairs": 500,
+  "canonicalized_contextual_sft": true,
+  "full_stages": {
+    "contextual": 302774,
+    "general_replay": 128106,
+    "validation": 4500
+  },
+  "pilot_prefix_rows": 50000,
+  "first_gemma_contextual_rows": 10000,
+  "models": {
+    "qwen4-35b-a3b": {
+      "unique_canonical_surfaces": 871,
+      "exact_existing_surfaces": 246,
+      "missing_exact_surfaces": 625,
+      "surfaces_without_natural_train_spelling": 50,
+      "tier_sha256": "16462f2360c5afad3c201d1ff62674333f594ffc4307199bdf40418f4bb2a248",
+      "sft_sha256": "201c552fce85d83cecf816285db3f3869a89a133ae0c5d040c37bb95a5be6b8c",
+      "minimum_pilot_token_contexts": 20,
+      "minimum_pilot_pair_contexts": 20,
+      "tokenizer_round_trip": true,
+      "maximum_tokenized_length": 697
+    },
+    "gemma4-31b": {
+      "unique_canonical_surfaces": 871,
+      "exact_existing_surfaces": 269,
+      "missing_exact_surfaces": 602,
+      "surfaces_without_natural_train_spelling": 50,
+      "tier_sha256": "06265f170e04f2b9fb937eb8c7f761b69cdfedeb70699e8fbb08d31deefe8473",
+      "sft_sha256": "19556d2ea02c331999119c9b6f4b8a246a0f75015e7e9b414d47257ab463a2e6",
+      "minimum_pilot_token_contexts": 20,
+      "minimum_pilot_pair_contexts": 20,
+      "tokenizer_round_trip": true,
+      "maximum_tokenized_length": 709
+    }
+  },
+  "execution": {
+    "slurm_job_id": "16404",
+    "state": "COMPLETED",
+    "elapsed": "00:14:36",
+    "input_preparation_commit": "75943722de77c2cbd162a446a8e2acf074b46e5b"
+  }
+}
