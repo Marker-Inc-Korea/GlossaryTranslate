@@ -21,6 +21,7 @@ from experiments.contextual_dora.build_failure_expansion_plan import (
 from experiments.contextual_dora.build_failure_sft import (
     _annotation_tokens,
     _bilingual_dedup_key,
+    _original_bilingual_key,
     _within_combined_character_limit,
     build_failure_sft,
     canonicalize_context_row,
@@ -209,6 +210,10 @@ def test_context_canonicalization_inserts_exact_selected_spellings() -> None:
     assert canonical["source_sha256"] == text_fingerprint(canonical["source"])
     assert canonical["original_source_sha256"] == row["source_sha256"]
     assert canonical["proper_terms"][0]["source"] == "Alpha"
+    assert _original_bilingual_key(canonical) == (
+        row["source_sha256"],
+        row["target_sha256"],
+    )
 
 
 def test_context_canonicalization_splits_conflicting_pair_targets() -> None:

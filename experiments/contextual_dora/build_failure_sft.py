@@ -330,6 +330,13 @@ def _bilingual_dedup_key(row: Mapping[str, Any]) -> tuple[Any, ...]:
     )
 
 
+def _original_bilingual_key(row: Mapping[str, Any]) -> tuple[str, str]:
+    return (
+        str(row.get("original_source_sha256") or row["source_sha256"]),
+        str(row.get("original_target_sha256") or row["target_sha256"]),
+    )
+
+
 def _sft_payload(
     row: Mapping[str, Any], matched: list[str], *, stage: str
 ) -> dict[str, Any]:
@@ -673,7 +680,7 @@ def build_failure_sft(
             if key in used_bilingual:
                 continue
             used_bilingual.add(key)
-            used_bilingual_texts.add((row["source_sha256"], row["target_sha256"]))
+            used_bilingual_texts.add(_original_bilingual_key(row))
             contextual.append(_sft_payload(row, matched, stage="contextual"))
     if pilot_prefix_rows is not None and pilot_prefix_rows > stage1_rows:
         raise ValueError("pilot prefix cannot exceed the declared stage-1 rows")
