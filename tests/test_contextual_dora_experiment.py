@@ -419,6 +419,64 @@ def test_build_failure_sft_keeps_document_boundary_and_two_stages() -> None:
     assert not any(row["id"].endswith("too-long") for row in rows)
 
 
+def test_failure_sft_can_keep_natural_replay_with_frozen_tier_token() -> None:
+    train = [
+        _failure_sft_context(
+            "train-a", "train", "doc-a", "Alpha source.", "Alfa.", "Alpha", "Alfa"
+        )
+    ]
+    validation = [
+        _failure_sft_context(
+            "val-a",
+            "validation",
+            "doc-v",
+            "Alpha validation.",
+            "Alfa.",
+            "Alpha",
+            "Alfa",
+        )
+    ]
+    replay = [
+        {
+            "id": "replay-a",
+            "split": "train",
+            "document_id": "doc-a",
+            "source_lang": "English",
+            "target_lang": "Spanish",
+            "source": "Alpha also occurs naturally.",
+            "target": "Alfa también aparece naturalmente.",
+        }
+    ]
+
+    with pytest.raises(ValueError, match="eligible replay"):
+        build_failure_sft(
+            train,
+            replay,
+            validation,
+            ["Alpha"],
+            stage1_rows=1,
+            stage2_rows=1,
+            validation_count=1,
+            fixed_evaluation_hashes=set(),
+            seed=17,
+        )
+
+    rows = build_failure_sft(
+        train,
+        replay,
+        validation,
+        ["Alpha"],
+        stage1_rows=1,
+        stage2_rows=1,
+        validation_count=1,
+        fixed_evaluation_hashes=set(),
+        seed=17,
+        allow_tier_tokens_in_replay=True,
+    )
+    replay_rows = [row for row in rows if row["stage"] == "general_replay"]
+    assert [row["id"] for row in replay_rows] == ["replay-a"]
+
+
 def test_build_failure_sft_can_keep_all_shared_selected_term_contexts() -> None:
     focused_train = [
         _failure_sft_context(

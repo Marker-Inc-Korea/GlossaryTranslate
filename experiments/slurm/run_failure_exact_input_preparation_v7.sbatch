@@ -113,6 +113,7 @@ prepare_model() {
     --pilot-min-contexts-per-token 20 \
     --pilot-min-contexts-per-pair 20 \
     --include-all-focused-contexts \
+    --allow-tier-tokens-in-replay \
     --max-combined-characters 1200 \
     --seed 17
 

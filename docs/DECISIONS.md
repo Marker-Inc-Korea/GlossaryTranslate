@@ -823,6 +823,12 @@ natural rows. If one natural row links the same observed span to multiple canoni
 pairs, create one deterministic SFT copy per pair rather than assigning two different
 canonical strings to the same span.
 
+Natural replay rows are not discarded merely because they contain one of the much
+broader uncapped canonical token strings. The replay stage still freezes every new
+embedding row and trains DoRA only; its unchanged-row check remains blocking. This
+retains the declared 128,106 natural replay rows rather than shrinking general-data
+coverage as the tokenizer inventory grows.
+
 **Training and preservation:** The first v7 adaptation is Gemma4 on the shortest
 10,000--50,000-row canonicalized contextual prefix that exposes every one of the 500
 semantic pairs and every model-specific new token at least twenty times, followed by

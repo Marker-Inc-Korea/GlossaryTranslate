@@ -42,7 +42,7 @@
   },
   "training": {
     "stage1": "New-token input/output embedding deltas plus language self-attention q/k/v/o DoRA",
-    "stage2": "Freeze new-token embeddings and continue q/k/v/o DoRA on general replay",
+    "stage2": "Freeze new-token embeddings and continue q/k/v/o DoRA on natural general replay; replay rows may contain a new token because its embedding remains immutable",
     "epochs_per_stage": 1,
     "dora_rank": 16,
     "dora_alpha": 32,

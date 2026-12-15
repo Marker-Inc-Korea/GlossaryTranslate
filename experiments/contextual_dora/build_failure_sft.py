@@ -86,6 +86,14 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--allow-tier-tokens-in-replay",
+        action="store_true",
+        help=(
+            "retain natural replay rows that contain a tier token; new-token "
+            "embeddings remain frozen during the replay stage"
+        ),
+    )
+    parser.add_argument(
         "--max-combined-characters",
         type=int,
         help=(
@@ -654,6 +662,7 @@ def build_failure_sft(
     max_combined_characters: int | None = None,
     pair_tokens: Mapping[str, tuple[str, ...]] | None = None,
     canonical_pairs: Mapping[str, tuple[str, str]] | None = None,
+    allow_tier_tokens_in_replay: bool = False,
 ) -> list[dict[str, Any]]:
     if stage1_rows < len(tokens) or stage2_rows < 1 or validation_count < len(tokens):
         raise ValueError("declared stage sizes cannot cover the complete token tier")
@@ -727,7 +736,7 @@ def build_failure_sft(
         target_hash = text_fingerprint(target)
         if source_hash in fixed_evaluation_hashes:
             continue
-        if _matched_tokens(source, target, patterns):
+        if not allow_tier_tokens_in_replay and _matched_tokens(source, target, patterns):
             continue
         key = (source_hash, target_hash)
         if key in used_bilingual_texts:
@@ -870,6 +879,7 @@ def main() -> int:
         max_combined_characters=args.max_combined_characters,
         pair_tokens=pair_tokens,
         canonical_pairs=canonical_pairs,
+        allow_tier_tokens_in_replay=args.allow_tier_tokens_in_replay,
     )
     write_jsonl(args.output, rows)
 
@@ -986,6 +996,7 @@ def main() -> int:
         "all_focused_contexts_eligible_for_stage1": args.include_all_focused_contexts,
         "max_combined_characters": args.max_combined_characters,
         "canonicalized_contexts": canonical_pairs is not None,
+        "tier_tokens_allowed_in_replay": args.allow_tier_tokens_in_replay,
         "canonical_pairs": (
             {
                 "path": str(args.canonical_pairs),
