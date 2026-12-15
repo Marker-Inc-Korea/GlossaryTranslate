@@ -394,6 +394,8 @@ only, the builder replaces an already annotated observed span with the frozen pa
 canonical spelling and retains the original row fingerprints as provenance. This
 ensures every new embedding receives contextual gradients while natural public data,
 general replay, validation evaluation, and held-out evaluation remain unchanged.
+An ambiguous multi-pair row becomes one deterministic SFT copy per pair so a single
+observed span is never rewritten to two different canonical strings.
 The full declaration is `failure_mined_plan_v7_exact.json`.
 
 Prepare and validate both model inputs without a GPU:

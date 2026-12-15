@@ -23,6 +23,7 @@ from experiments.contextual_dora.build_failure_sft import (
     _within_combined_character_limit,
     build_failure_sft,
     canonicalize_context_row,
+    canonicalize_context_rows,
 )
 from experiments.contextual_dora.build_full_failure_mining_input import (
     build_failure_mining_input,
@@ -207,6 +208,38 @@ def test_context_canonicalization_inserts_exact_selected_spellings() -> None:
     assert canonical["source_sha256"] == text_fingerprint(canonical["source"])
     assert canonical["original_source_sha256"] == row["source_sha256"]
     assert canonical["proper_terms"][0]["source"] == "Alpha"
+
+
+def test_context_canonicalization_splits_conflicting_pair_targets() -> None:
+    row = _failure_sft_context(
+        "train-a",
+        "train",
+        "doc-a",
+        "Use alpha here.",
+        "Use alfa aquí.",
+        "alpha",
+        "alfa",
+    )
+    row["proper_terms"] = [
+        {"pair_id": "pair-a", "source": "alpha", "target": "alfa"},
+        {"pair_id": "pair-b", "source": "alpha", "target": "alfa"},
+    ]
+
+    canonical = canonicalize_context_rows(
+        row,
+        {
+            "pair-a": ("Alpha", "Alfa"),
+            "pair-b": ("Alpha", "Álfa"),
+        },
+    )
+
+    assert len(canonical) == 2
+    assert {item["target"] for item in canonical} == {
+        "Use Alfa aquí.",
+        "Use Álfa aquí.",
+    }
+    assert len({item["id"] for item in canonical}) == 2
+    assert all(len(item["proper_terms"]) == 1 for item in canonical)
 
 
 def test_exact_inventory_keeps_every_missing_canonical_surface() -> None:

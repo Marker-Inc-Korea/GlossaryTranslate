@@ -237,6 +237,8 @@ def _replace_annotated_surfaces(
 def canonicalize_context_row(
     row: Mapping[str, Any],
     canonical_pairs: Mapping[str, tuple[str, str]],
+    *,
+    only_pair_id: str | None = None,
 ) -> dict[str, Any]:
     source_replacements = []
     target_replacements = []
@@ -246,6 +248,8 @@ def canonicalize_context_row(
         if not isinstance(term, Mapping) or not term.get("pair_id"):
             continue
         pair_id = str(term["pair_id"])
+        if only_pair_id is not None and pair_id != only_pair_id:
+            continue
         if pair_id not in canonical_pairs:
             raise ValueError(f"context references an unselected pair_id: {pair_id}")
         canonical_source, canonical_target = canonical_pairs[pair_id]
@@ -277,6 +281,33 @@ def canonicalize_context_row(
         "original_target_sha256": str(row["target_sha256"]),
         "canonicalized_term_pair_ids": sorted(set(pair_ids)),
     }
+
+
+def canonicalize_context_rows(
+    row: Mapping[str, Any],
+    canonical_pairs: Mapping[str, tuple[str, str]],
+) -> list[dict[str, Any]]:
+    """Split multi-pair rows so one observed span never receives two replacements."""
+    pair_ids = list(
+        dict.fromkeys(
+            str(term.get("pair_id") or "")
+            for term in row.get("proper_terms") or ()
+            if isinstance(term, Mapping) and term.get("pair_id")
+        )
+    )
+    if len(pair_ids) <= 1:
+        return [canonicalize_context_row(row, canonical_pairs)]
+    output = []
+    for pair_id in pair_ids:
+        canonicalized = canonicalize_context_row(
+            row,
+            canonical_pairs,
+            only_pair_id=pair_id,
+        )
+        pair_hash = hashlib.sha256(pair_id.encode("utf-8")).hexdigest()[:12]
+        canonicalized["id"] = f"{row['id']}::canonical::{pair_hash}"
+        output.append(canonicalized)
+    return output
 
 
 def _within_combined_character_limit(
@@ -616,23 +647,24 @@ def build_failure_sft(
     contextual = []
     used_bilingual = set()
     for original_row in focused_train:
-        row = (
-            canonicalize_context_row(original_row, canonical_pairs)
+        candidate_rows = (
+            canonicalize_context_rows(original_row, canonical_pairs)
             if canonical_pairs
-            else original_row
+            else [original_row]
         )
-        if not _within_combined_character_limit(row, max_combined_characters):
-            continue
-        if row["source_sha256"] in fixed_evaluation_hashes:
-            raise ValueError("canonicalized train source overlaps fixed evaluation")
-        matched = _annotation_tokens(row, lookup, pair_tokens)
-        if not matched and not include_all_focused_contexts:
-            continue
-        key = (row["source_sha256"], row["target_sha256"])
-        if key in used_bilingual:
-            continue
-        used_bilingual.add(key)
-        contextual.append(_sft_payload(row, matched, stage="contextual"))
+        for row in candidate_rows:
+            if not _within_combined_character_limit(row, max_combined_characters):
+                continue
+            if row["source_sha256"] in fixed_evaluation_hashes:
+                raise ValueError("canonicalized train source overlaps fixed evaluation")
+            matched = _annotation_tokens(row, lookup, pair_tokens)
+            if not matched and not include_all_focused_contexts:
+                continue
+            key = (row["source_sha256"], row["target_sha256"])
+            if key in used_bilingual:
+                continue
+            used_bilingual.add(key)
+            contextual.append(_sft_payload(row, matched, stage="contextual"))
     if pilot_prefix_rows is not None and pilot_prefix_rows > stage1_rows:
         raise ValueError("pilot prefix cannot exceed the declared stage-1 rows")
     contextual = _balanced_coverage_first(
@@ -710,16 +742,17 @@ def build_failure_sft(
 
     validation = []
     for original_row in validation_rows:
-        row = (
-            canonicalize_context_row(original_row, canonical_pairs)
+        candidate_rows = (
+            canonicalize_context_rows(original_row, canonical_pairs)
             if canonical_pairs
-            else original_row
+            else [original_row]
         )
-        if not _within_combined_character_limit(row, max_combined_characters):
-            continue
-        matched = _annotation_tokens(row, lookup, pair_tokens)
-        if matched:
-            validation.append(_sft_payload(row, matched, stage="validation"))
+        for row in candidate_rows:
+            if not _within_combined_character_limit(row, max_combined_characters):
+                continue
+            matched = _annotation_tokens(row, lookup, pair_tokens)
+            if matched:
+                validation.append(_sft_payload(row, matched, stage="validation"))
     validation = _coverage_first(
         validation, tokens, seed=seed, purpose="validation"
     )

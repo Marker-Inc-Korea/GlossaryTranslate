@@ -819,7 +819,9 @@ that pair's exact canonical source and target spellings. Preserve the original
 public rows, fingerprints, documents, and v6 artifacts unchanged; record both the
 original and canonicalized SFT fingerprints. General replay remains natural and
 unchanged. Validation and held-out translation evaluation continue to use untouched
-natural rows.
+natural rows. If one natural row links the same observed span to multiple canonical
+pairs, create one deterministic SFT copy per pair rather than assigning two different
+canonical strings to the same span.
 
 **Training and preservation:** The first v7 adaptation is Gemma4 on the shortest
 10,000--50,000-row canonicalized contextual prefix that exposes every one of the 500

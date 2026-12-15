@@ -36,7 +36,7 @@
     "ranking_or_cap": false,
     "model_specific_new_token_counts": true,
     "initialization": "Arithmetic mean of the original base-tokenizer subtoken embedding rows",
-    "context_remedy": "Replace only annotated observed source and target term spans with their frozen canonical selected-pair spellings in SFT copies; preserve original public rows and hashes unchanged",
+    "context_remedy": "Replace only annotated observed source and target term spans with their frozen canonical selected-pair spellings in SFT copies; split an ambiguous multi-pair row into one deterministic copy per pair; preserve original public rows and hashes unchanged",
     "minimum_stage1_contexts_per_new_token": 20,
     "minimum_validation_contexts_per_new_token": 1
   },
