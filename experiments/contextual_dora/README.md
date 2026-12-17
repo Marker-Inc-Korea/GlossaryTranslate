@@ -386,8 +386,9 @@ The fast Gemma launcher is
 The ranked v6 tier-512 run is preserved but superseded. The v7 input policy starts
 from the same frozen 500 semantic pairs and enumerates every exact canonical source
 and expected-target spelling. A spelling already represented by one exact base-model
-token remains an unchanged old row. Every other spelling is added without ranking or
-a tier-size cap and retains decomposition-mean initialization.
+token is not added again; its selected adapter row is trainable in the full successor.
+Every other spelling is added without ranking or a tier-size cap and retains
+decomposition-mean initialization.
 
 Observed corpus variants are not added in place of canonical selected terms. For SFT
 only, the builder replaces an already annotated observed span with the frozen pair's
@@ -414,12 +415,16 @@ PROJECT_DIR="$PWD" CACHE_ROOT="$CACHE_ROOT" \
   bash experiments/slurm/submit_contextual_dora_v7_ordered.sh
 ```
 
-Each stage is one epoch. Stage 1 jointly trains every model-specific new-token
-embedding delta and q/k/v/o DoRA. Stage 2 resumes the same model's stage-1 adapter,
-freezes the embedding deltas, and trains DoRA on the previously unused remaining
-rows. Every phase is followed by paired evaluation before the next dependent job can
-start. GPU execution remains Slurm-only. See
-`failure_mined_ordered_training_plan_v7.json` for the immutable order and settings.
+Each stage is one epoch. Stage 1 jointly trains embedding deltas for all 871 selected
+canonical surfaces—625 new plus 246 existing rows for Qwen4 and 602 new plus 269
+existing rows for Gemma4—with q/k/v/o DoRA. Gradient norms are aggregated through
+host memory, non-finite gradients and optimizer state block an update, and resumable
+checkpoints are written every 100 optimizer steps. Stage 2 resumes the same model's
+stage-1 adapter, freezes the embedding deltas, and trains DoRA on the previously
+unused remaining rows. Every phase is followed by paired evaluation before the next
+dependent job can start. GPU execution remains Slurm-only. See
+`failure_mined_ordered_training_plan_v10.json` for the current immutable order and
+settings; prior plans and failed attempts remain preserved.
 
 ## Scaled public-data successor
 

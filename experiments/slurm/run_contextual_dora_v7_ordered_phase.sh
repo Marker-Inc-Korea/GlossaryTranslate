@@ -24,7 +24,7 @@ esac
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
 MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
-PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v7.json"
+PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v10.json"
 INPUT_RESULT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_exact_input_result_v7.json"
 FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"
 SOURCE_ROOT="$PROJECT_DIR/results/contextual-dora-failure-mined-v6"
@@ -114,7 +114,7 @@ PY
 
 training_phase_args=(--two-stage)
 if [[ "$PHASE" == "stage1" ]]; then
-  training_phase_args+=(--stop-after-stage1)
+  training_phase_args+=(--stop-after-stage1 --checkpoint-every 100 --keep-checkpoints 2)
 else
   training_phase_args+=(--resume-stage1-output "$STAGE1_OUTPUT")
 fi
@@ -124,6 +124,7 @@ echo "ORDERED_V7_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE TOKENS=$TIE
   --model-config "$MODEL_CONFIG" \
   --model-key "$MODEL_KEY" \
   --tier "$TIER" \
+  --selected-pairs "$SELECTION" \
   --sft "$SFT" \
   --sft-manifest "$SFT_MANIFEST" \
   --output "$TRAINING_OUTPUT" \

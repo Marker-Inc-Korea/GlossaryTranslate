@@ -212,8 +212,8 @@ Its adapter and partial evaluations remain preserved under the original ignored 
 run path; no v6 quality result is claimed. A separately named v7 exact-canonical
 successor keeps the same 500 semantic pairs and data splits. It adds every exact
 selected source or expected-target spelling that is not already one exact model token,
-without ranking or a tier cap. Existing single-token rows remain frozen, while every
-new row is mean-initialized and jointly trained with q/k/v/o DoRA. Because some exact
+without ranking or a tier cap. The full ordered successor trains adapter deltas for
+both selected existing rows and mean-initialized new rows with q/k/v/o DoRA. Because some exact
 spellings otherwise have no natural model-input occurrence, v7 creates auditable SFT
 copies that replace only already annotated term spans with their frozen canonical
 spellings; original public contexts remain unchanged. Both model inputs are prepared
@@ -236,10 +236,11 @@ remaining rows; the user cancelled its evaluation, so it is preserved as a
 superseded pilot and has no reported quality result. The full successor is now
 declared as four ordered phases: Qwen4 stage 1 and test, Gemma4 stage 1 and test,
 Qwen4 remaining-data stage and test, then Gemma4 remaining-data stage and test.
-Stage 1 uses all 302,774 contextual rows with new embeddings plus DoRA; stage 2
+Stage 1 uses all 302,774 contextual rows with all 871 selected-token embedding deltas
+plus DoRA; stage 2
 continues each model's own adapter on all 128,106 previously unused rows with the
 embedding deltas frozen. Exact resources and output paths are recorded in
-`experiments/contextual_dora/failure_mined_ordered_training_plan_v7.json`.
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v10.json`.
 
 The first ordered Qwen4 submission stopped during mean initialization before data
 tokenization or an optimizer step because an index tensor was copied directly
@@ -247,6 +248,16 @@ between the two GPUs holding the untied input and output embedding modules. Its 
 unstarted dependents were cancelled. The failed chain is preserved; the replacement
 constructs device-local index tensors and validates ID bounds before resubmission.
 See `experiments/contextual_dora/failure_mined_ordered_training_attempt_v7.json`.
+
+A later Qwen4 stage-1 attempt completed 2,668 optimizer updates and then encountered
+a non-finite loss on the first row after an update. The row and its accumulation batch
+were ordinary; the uninstrumented global clip had bypassed host staging while
+collecting norms across GPUs, so the exact first non-finite tensor was not observable.
+The current run trains all selected existing and new token adapter rows, stages every
+gradient norm through CPU, checks gradients before AdamW and parameters/optimizer
+state afterward, and writes resumable checkpoints every 100 updates. Evidence and the
+replacement declaration are `failure_mined_ordered_training_attempt_v9.json` and
+`failure_mined_ordered_training_plan_v10.json`.
 
 ## Public data and licenses
 

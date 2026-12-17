@@ -530,7 +530,7 @@ def trainable_parameter_manifest(
             continue
         kind = None
         if "trainable_tokens" in name:
-            kind = "new_token_embedding"
+            kind = "selected_token_embedding"
         elif any(marker in name for marker in ("lora_A", "lora_B", "lora_magnitude_vector")):
             kind = "attention_dora"
         else:
@@ -551,7 +551,7 @@ def trainable_parameter_manifest(
         raise ValueError(f"unexpected trainable parameters: {sorted(set(unexpected))[:10]}")
     kinds = Counter(row["kind"] for row in rows)
     if not kinds["attention_dora"] or (
-        require_new_token_embedding and not kinds["new_token_embedding"]
+        require_new_token_embedding and not kinds["selected_token_embedding"]
     ):
         raise ValueError(f"incomplete trainable parameter scope: {dict(kinds)}")
     return {

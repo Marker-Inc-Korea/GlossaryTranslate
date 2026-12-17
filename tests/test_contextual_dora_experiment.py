@@ -125,10 +125,13 @@ from experiments.contextual_dora.select_joint_failures import (
 from experiments.contextual_dora.select_training_prefix import minimum_coverage_prefix
 from experiments.contextual_dora.select_training_tier import select_training_tier
 from experiments.contextual_dora.train import (
+    host_staged_clip_grad_norm,
     masked_sft_example,
+    selected_token_inventory,
     text_only_forward_inputs,
     validate_sft_manifest,
     validate_stage1_output,
+    validate_training_checkpoint,
 )
 from experiments.contextual_dora.validate_failure_data import validate_failure_data
 
@@ -2666,6 +2669,112 @@ def test_text_only_non_gemma_training_does_not_add_multimodal_inputs() -> None:
     assert "mm_token_type_ids" not in inputs
 
 
+def test_host_staged_gradient_clip_aggregates_cpu_scalars() -> None:
+    class Scalar:
+        def __init__(self, value: float):
+            self.value = value
+            self.on_cpu = False
+
+        def cpu(self):
+            self.on_cpu = True
+            return self
+
+        def __float__(self):
+            assert self.on_cpu
+            return self.value
+
+    class Gradient:
+        def __init__(self, norm: float):
+            self.local_norm = Scalar(norm)
+            self.coefficient = None
+
+        def detach(self):
+            return self
+
+        def float(self):
+            return self
+
+        def norm(self):
+            return self.local_norm
+
+        def mul_(self, coefficient: float):
+            self.coefficient = coefficient
+
+    class Parameter:
+        def __init__(self, norm: float):
+            self.grad = Gradient(norm)
+
+    first = Parameter(3.0)
+    second = Parameter(4.0)
+
+    total = host_staged_clip_grad_norm(
+        [("first", first), ("second", second)], max_norm=1.0
+    )
+
+    assert total == pytest.approx(5.0)
+    assert first.grad.local_norm.on_cpu is True
+    assert second.grad.local_norm.on_cpu is True
+    assert first.grad.coefficient == pytest.approx(1.0 / (5.0 + 1e-6))
+    assert second.grad.coefficient == first.grad.coefficient
+
+
+def test_host_staged_gradient_clip_rejects_nonfinite_before_update() -> None:
+    class Gradient:
+        def detach(self):
+            return self
+
+        def float(self):
+            return self
+
+        def norm(self):
+            return self
+
+        def cpu(self):
+            return self
+
+        def __float__(self):
+            return float("nan")
+
+        def mul_(self, _coefficient: float):
+            raise AssertionError("a non-finite gradient must never be applied")
+
+    class Parameter:
+        grad = Gradient()
+
+    with pytest.raises(RuntimeError, match="non-finite gradients"):
+        host_staged_clip_grad_norm([("bad", Parameter())], max_norm=1.0)
+
+
+def test_selected_inventory_includes_existing_and_missing_surfaces(tmp_path: Path) -> None:
+    selected = tmp_path / "selected.jsonl"
+    tier = tmp_path / "tier.jsonl"
+    selected.write_text(
+        json.dumps({"pair_id": "p1", "joint_rank": 1, "source": "known", "target": "new"})
+        + "\n",
+        encoding="utf-8",
+    )
+    tier.write_text(json.dumps({"token": "new"}) + "\n", encoding="utf-8")
+
+    class Tokenizer:
+        all_special_ids = []
+
+        def encode(self, token: str, add_special_tokens: bool = False):
+            assert add_special_tokens is False
+            return {"known": [7], "new": [8, 9]}[token]
+
+        def decode(self, token_ids, **_kwargs):
+            return "known" if token_ids == [7] else "different"
+
+    inventory = selected_token_inventory(
+        Tokenizer(), selected_pairs_path=selected, tier_path=tier
+    )
+
+    assert inventory["semantic_pairs"] == 1
+    assert inventory["canonical_surfaces"] == 2
+    assert inventory["existing"] == [{"token": "known", "token_id": 7}]
+    assert inventory["missing_tokens"] == ["new"]
+
+
 def test_trainable_scope_allows_only_token_delta_and_dora() -> None:
     class FakeParameter:
         requires_grad = True
@@ -2685,7 +2794,7 @@ def test_trainable_scope_allows_only_token_delta_and_dora() -> None:
     manifest = trainable_parameter_manifest(FakeModel())
 
     assert manifest["counts_by_kind"] == {
-        "new_token_embedding": 1,
+        "selected_token_embedding": 1,
         "attention_dora": 2,
     }
     assert manifest["total"] == 18
@@ -3166,6 +3275,55 @@ def test_stage1_output_validation_requires_matching_completed_phase(
             model_spec={"model_id": "example/model", "revision": "a" * 40},
             tier_path=tier,
             sft_path=sft,
+        )
+
+
+def test_training_checkpoint_requires_matching_inputs_and_settings(tmp_path: Path) -> None:
+    from experiments.contextual_dora.common import sha256_file
+
+    tier = tmp_path / "tier.jsonl"
+    selected = tmp_path / "selected.jsonl"
+    sft = tmp_path / "sft.jsonl"
+    checkpoint = tmp_path / "checkpoint"
+    adapter = checkpoint / "adapter"
+    adapter.mkdir(parents=True)
+    tier.write_text('{"token":"term"}\n', encoding="utf-8")
+    selected.write_text('{"pair_id":"p1"}\n', encoding="utf-8")
+    sft.write_text('{"id":"row"}\n', encoding="utf-8")
+    (adapter / "adapter_config.json").write_text("{}\n", encoding="utf-8")
+    (checkpoint / "training_state.pt").write_bytes(b"state")
+    training_config = {"dora_rank": 16, "max_length": 2048}
+    manifest = {
+        "stage": "contextual",
+        "model_id": "example/model",
+        "revision": "a" * 40,
+        "tier_sha256": sha256_file(tier),
+        "selected_pairs_sha256": sha256_file(selected),
+        "sft_sha256": sha256_file(sft),
+        "training_config": training_config,
+    }
+    (checkpoint / "checkpoint_manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8"
+    )
+
+    validated = validate_training_checkpoint(
+        checkpoint,
+        model_spec={"model_id": "example/model", "revision": "a" * 40},
+        tier_path=tier,
+        selected_pairs_path=selected,
+        sft_path=sft,
+        training_config=training_config,
+    )
+    assert validated["stage"] == "contextual"
+
+    with pytest.raises(ValueError, match="training_config"):
+        validate_training_checkpoint(
+            checkpoint,
+            model_spec={"model_id": "example/model", "revision": "a" * 40},
+            tier_path=tier,
+            selected_pairs_path=selected,
+            sft_path=sft,
+            training_config={"dora_rank": 8, "max_length": 2048},
         )
 
 

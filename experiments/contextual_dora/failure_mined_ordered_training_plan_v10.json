@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "status": "DECLARED_BEFORE_GPU_SUBMISSION",
+  "method": "ordered full two-model selected-token embedding plus self-attention DoRA training with peer-safe optimizer boundaries",
+  "supersedes_execution_plan": "experiments/contextual_dora/failure_mined_ordered_training_plan_v7.json",
+  "failure_evidence": "experiments/contextual_dora/failure_mined_ordered_training_attempt_v9.json",
+  "input_evidence": {
+    "path": "experiments/contextual_dora/failure_mined_exact_input_result_v7.json",
+    "source_selection_sha256": "b5a71ee02dc81086cfeb1d25545003f693860bba3329d5f11c1bfa85539f25d6",
+    "semantic_pairs": 500,
+    "canonical_surfaces": 871,
+    "stage1_contextual_rows": 302774,
+    "stage2_remaining_rows": 128106,
+    "validation_rows_available": 4500
+  },
+  "models": {
+    "a": "qwen4-35b-a3b",
+    "b": "gemma4-31b-2gpu"
+  },
+  "execution_order": [
+    "a_stage1_train_and_test",
+    "b_stage1_train_and_test",
+    "a_stage2_remaining_train_and_test",
+    "b_stage2_remaining_train_and_test"
+  ],
+  "stage1": {
+    "rows": 302774,
+    "epochs": 1,
+    "trainable": "all 871 selected canonical token embedding deltas and language self-attention q/k/v/o DoRA",
+    "qwen4": {
+      "new_tokens": 625,
+      "existing_exact_tokens": 246,
+      "selected_token_rows": 871
+    },
+    "gemma4": {
+      "new_tokens": 602,
+      "existing_exact_tokens": 269,
+      "selected_token_rows": 871
+    }
+  },
+  "stage2": {
+    "rows": 128106,
+    "epochs": 1,
+    "initialization": "the same model's completed stage-1 adapter",
+    "trainable": "language self-attention q/k/v/o DoRA only",
+    "frozen": "all selected-token embedding deltas and base embedding rows",
+    "legacy_sft_stage_label": "general_replay",
+    "preferred_description": "previously unused remaining training data"
+  },
+  "optimization": {
+    "gradient_accumulation": 16,
+    "max_length": 2048,
+    "dora_rank": 16,
+    "dora_alpha": 32,
+    "dora_dropout": 0.05,
+    "dora_learning_rate": 0.00006,
+    "embedding_learning_rate_stage1": 0.00003,
+    "scheduler": "independent cosine schedule with 3% warmup and 15% minimum learning-rate ratio per phase",
+    "gradient_clipping": "global L2 max 1.0; each device-local norm is copied to CPU before aggregation",
+    "finite_checks": "reject non-finite gradients before AdamW and reject non-finite trainable parameters or optimizer state after every update",
+    "stage1_checkpointing": "atomically save adapter, optimizer, scheduler, cursor, and RNG state every 100 optimizer steps; retain the latest two",
+    "seed": 17
+  },
+  "testing": {
+    "after_every_phase": true,
+    "suites": [
+      "document-disjoint validation",
+      "document-disjoint heldout",
+      "fixed TICO/WMT pilot"
+    ],
+    "modes": [
+      "no_term",
+      "proper"
+    ],
+    "stage1_variants": [
+      "base",
+      "expanded_init",
+      "contextual_trained"
+    ],
+    "stage2_variants": [
+      "stage1 base/expanded_init predictions reused byte-for-byte",
+      "stage2 contextual_trained"
+    ],
+    "performance_threshold_blocks_next_phase": false
+  },
+  "resources": {
+    "qwen4": {
+      "gpus": 2,
+      "stage1_walltime": "7-00:00:00",
+      "stage2_walltime": "5-00:00:00"
+    },
+    "gemma4": {
+      "gpus": 2,
+      "stage1_walltime": "7-00:00:00",
+      "stage2_walltime": "5-00:00:00"
+    },
+    "scheduler": "Slurm afterok dependency chain"
+  },
+  "output_template": "results/contextual-dora-failure-mined-v7-exact/ordered-full/<chain-id>/<model-key>/<stage1-or-stage2>/",
+  "entrypoints": {
+    "phase": "experiments/slurm/run_contextual_dora_v7_ordered_phase.sh",
+    "submit": "experiments/slurm/submit_contextual_dora_v7_ordered.sh"
+  },
+  "preservation": "Do not modify or overwrite prior v5, v6, v7 inputs, runs, or reports"
+}

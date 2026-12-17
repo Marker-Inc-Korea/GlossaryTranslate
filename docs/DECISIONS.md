@@ -898,3 +898,47 @@ failed chain. Construct independent index tensors directly on each destination
 device, check every old and new ID against both embedding row counts, and submit a
 new chain only after committing that remedy. Aggregate attempt evidence is in
 `experiments/contextual_dora/failure_mined_ordered_training_attempt_v7.json`.
+
+## 32. Train every selected token row and make sharded optimizer boundaries peer-safe
+
+**Date:** 2026-12-17
+
+**Decision:** Supersede only the execution settings of the ordered v7 plan; preserve
+its data, phase order, prior adapters, logs, and failed attempts. Stage 1 now trains a
+PEFT token delta for every one of the 871 selected canonical surfaces. A surface that
+already maps to one exact tokenizer ID is not added to the vocabulary, but that
+existing selected ID is included in `trainable_token_indices`. Qwen4 therefore trains
+625 new and 246 existing selected rows; Gemma4 trains 602 new and 269 existing rows.
+The underlying base embedding matrices remain frozen. Stage 2 continues to freeze all
+selected-token deltas and train only q/k/v/o DoRA.
+
+**Failure evidence:** Qwen4 stage-1 job `16497` produced stable logged losses through
+42,560 examples and 2,660 logged optimizer steps, then failed with a non-finite loss
+on the first example after reconstructed optimizer step 2,668. The failing row had
+valid labels and ordinary length, as did the preceding accumulation batch. No
+intermediate checkpoint or per-parameter finite-gradient record existed, so the
+first poisoned tensor cannot be proven after the fact. The generic PyTorch global
+clip did, however, move per-device norm scalars directly between GPUs, bypassing the
+host-staging wrappers on a topology already demonstrated to corrupt peer copies.
+Treat that path as the probable cause, not as a proven sample-level diagnosis.
+
+**Optimizer boundary:** Replace generic sharded `clip_grad_norm_` with a global L2
+clip that computes each parameter's norm on its own device, transfers only that
+scalar to CPU, aggregates on the host, and applies a Python coefficient locally on
+each device. Reject non-finite gradients before AdamW. After every update, reject any
+non-finite trainable parameter or AdamW state tensor. These checks diagnose execution
+validity; they do not gate training on translation quality.
+
+**Recovery:** During stage 1, atomically save the PEFT adapter, optimizer, scheduler,
+deterministic data cursor, loss aggregates, and Python/Torch/CUDA RNG states every 100
+optimizer steps and retain the latest two checkpoints. A resumed run must rebuild the same
+pinned model/tokenizer expansion and match model revision, selected-pair, tier, SFT,
+example-count, accumulation, and seed metadata before loading checkpoint state.
+
+**Execution:** The current declaration is
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v10.json`; aggregate
+failure evidence is
+`experiments/contextual_dora/failure_mined_ordered_training_attempt_v9.json`. Commit
+and pass the local gate before submitting the replacement Slurm dependency chain.
+Raw SFT, token strings, adapters, checkpoints, and `.omx/` remain outside product
+commits.

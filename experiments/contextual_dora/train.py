@@ -7,6 +7,7 @@ import math
 import os
 import platform
 import random
+import shutil
 import time
 from collections import Counter
 from collections.abc import Mapping
@@ -19,6 +20,10 @@ from experiments.contextual_dora.common import (
     repository_root,
     sha256_file,
     write_json,
+)
+from experiments.contextual_dora.exact_term_inventory import (
+    canonical_surfaces,
+    is_exact_existing_token,
 )
 from experiments.contextual_dora.modeling import (
     attention_target_names,
@@ -46,6 +51,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--model-config", type=Path, required=True)
     parser.add_argument("--model-key", required=True)
     parser.add_argument("--tier", type=Path, required=True)
+    parser.add_argument("--selected-pairs", type=Path, required=True)
     parser.add_argument("--sft", type=Path, required=True)
     parser.add_argument("--sft-manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -62,6 +68,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-lr-ratio", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--log-every", type=int, default=10)
+    parser.add_argument("--checkpoint-every", type=int, default=0)
+    parser.add_argument("--keep-checkpoints", type=int, default=2)
+    parser.add_argument(
+        "--resume-checkpoint",
+        type=Path,
+        help="Resume an interrupted stage from a periodic training checkpoint.",
+    )
     parser.add_argument("--max-train-examples", type=int)
     parser.add_argument("--two-stage", action="store_true")
     parser.add_argument("--max-stage1-examples", type=int)
@@ -205,6 +218,256 @@ def _gradient_norm(parameters: list[Any]) -> float:
     return math.sqrt(total)
 
 
+def host_staged_clip_grad_norm(
+    named_parameters: list[tuple[str, Any]],
+    max_norm: float,
+) -> float:
+    """Clip a sharded model without any direct CUDA-to-CUDA scalar copies.
+
+    PyTorch's generic ``clip_grad_norm_`` gathers per-device norms on the first
+    parameter device. That is unsafe on the scheduler topology used by this
+    experiment, where peer copies have already corrupted tensors. Each local
+    norm is therefore copied to the host before aggregation, and the resulting
+    Python scalar is applied independently on every parameter's own device.
+    """
+    if max_norm <= 0:
+        raise ValueError("max_norm must be positive")
+    total_norm = 0.0
+    nonfinite = []
+    gradients = []
+    for name, parameter in named_parameters:
+        gradient = parameter.grad
+        if gradient is None:
+            continue
+        local_norm = float(gradient.detach().float().norm().cpu())
+        if not math.isfinite(local_norm):
+            nonfinite.append(name)
+        else:
+            total_norm = math.hypot(total_norm, local_norm)
+        gradients.append(gradient)
+    if nonfinite:
+        preview = nonfinite[:10]
+        raise RuntimeError(f"non-finite gradients before optimizer step: {preview}")
+    coefficient = min(1.0, max_norm / (total_norm + 1e-6))
+    if coefficient < 1.0:
+        for gradient in gradients:
+            gradient.mul_(coefficient)
+    return total_norm
+
+
+def _assert_finite_parameters(
+    named_parameters: list[tuple[str, Any]],
+    *,
+    torch: Any,
+    context: str,
+) -> None:
+    checks = {}
+    for _name, parameter in named_parameters:
+        check = torch.isfinite(parameter.detach()).all()
+        key = str(check.device)
+        checks[key] = check if key not in checks else torch.logical_and(checks[key], check)
+    if all(bool(check.cpu()) for check in checks.values()):
+        return
+    nonfinite = []
+    for name, parameter in named_parameters:
+        if not bool(torch.isfinite(parameter.detach()).all().cpu()):
+            nonfinite.append(name)
+    if nonfinite:
+        raise RuntimeError(f"non-finite trainable parameters {context}: {nonfinite[:10]}")
+
+
+def _assert_finite_optimizer_state(optimizer: Any, *, torch: Any, context: str) -> None:
+    states = []
+    checks = {}
+    for group_index, group in enumerate(optimizer.param_groups):
+        for parameter_index, parameter in enumerate(group["params"]):
+            for state_name, value in optimizer.state.get(parameter, {}).items():
+                if not torch.is_tensor(value):
+                    continue
+                name = f"{group_index}:{parameter_index}:{state_name}"
+                states.append((name, value))
+                check = torch.isfinite(value).all()
+                key = str(check.device)
+                checks[key] = (
+                    check if key not in checks else torch.logical_and(checks[key], check)
+                )
+    if all(bool(check.cpu()) for check in checks.values()):
+        return
+    nonfinite = [
+        name for name, value in states if not bool(torch.isfinite(value).all().cpu())
+    ]
+    if nonfinite:
+        raise RuntimeError(f"non-finite optimizer state {context}: {nonfinite[:10]}")
+
+
+def selected_token_inventory(
+    tokenizer: Any,
+    *,
+    selected_pairs_path: Path,
+    tier_path: Path,
+) -> dict[str, Any]:
+    """Map all selected canonical surfaces to existing or newly added rows."""
+    selected_pairs = list(read_jsonl(selected_pairs_path))
+    surfaces = canonical_surfaces(selected_pairs)
+    tier_tokens = {str(row["token"]) for row in read_jsonl(tier_path)}
+    existing = []
+    missing = []
+    for row in surfaces:
+        token = str(row["token"])
+        exact, old_ids = is_exact_existing_token(tokenizer, token)
+        if exact:
+            existing.append({"token": token, "token_id": int(old_ids[0])})
+        else:
+            missing.append(token)
+    missing_set = set(missing)
+    if missing_set != tier_tokens:
+        raise ValueError(
+            "selected-pair surfaces and tokenizer tier disagree: "
+            f"missing_from_tier={len(missing_set - tier_tokens)}, "
+            f"extra_in_tier={len(tier_tokens - missing_set)}"
+        )
+    return {
+        "semantic_pairs": len(selected_pairs),
+        "canonical_surfaces": len(surfaces),
+        "existing": existing,
+        "missing_tokens": sorted(missing),
+    }
+
+
+def _checkpoint_step(path: Path) -> int:
+    try:
+        return int(path.name.removeprefix("step-"))
+    except ValueError:
+        return -1
+
+
+def save_training_checkpoint(
+    checkpoint_root: Path,
+    *,
+    model: Any,
+    optimizer: Any,
+    scheduler: Any,
+    torch: Any,
+    state: Mapping[str, Any],
+    provenance: Mapping[str, Any],
+    keep: int,
+) -> Path:
+    """Atomically save the adapter, optimizer, scheduler, cursor, and RNG state."""
+    optimizer_steps = int(state["optimizer_steps"])
+    stage = str(state["stage"])
+    stage_root = checkpoint_root / stage
+    final = stage_root / f"step-{optimizer_steps:08d}"
+    temporary = stage_root / f".step-{optimizer_steps:08d}.tmp"
+    if final.exists() or temporary.exists():
+        raise RuntimeError(f"checkpoint path already exists: {final}")
+    temporary.mkdir(parents=True)
+    model.save_pretrained(temporary / "adapter", save_embedding_layers=False)
+    training_state = {
+        **dict(state),
+        "optimizer": optimizer.state_dict(),
+        "scheduler": scheduler.state_dict(),
+        "python_rng_state": random.getstate(),
+        "torch_rng_state": torch.get_rng_state(),
+        "cuda_rng_state_all": torch.cuda.get_rng_state_all(),
+    }
+    torch.save(training_state, temporary / "training_state.pt")
+    write_json(
+        temporary / "checkpoint_manifest.json",
+        {
+            "schema_version": 1,
+            **dict(provenance),
+            "stage": stage,
+            "position": int(state["position"]),
+            "optimizer_steps": optimizer_steps,
+            "example_count": int(state["example_count"]),
+            "gradient_accumulation": int(state["gradient_accumulation"]),
+            "seed": int(state["seed"]),
+        },
+    )
+    temporary.rename(final)
+    completed = sorted(
+        (path for path in stage_root.glob("step-*") if path.is_dir()),
+        key=_checkpoint_step,
+    )
+    for old in completed[: max(0, len(completed) - keep)]:
+        shutil.rmtree(old)
+    dump_json_stdout(
+        {
+            "event": "checkpoint",
+            "stage": stage,
+            "optimizer_steps": optimizer_steps,
+            "examples": int(state["position"]),
+            "path": str(final),
+        }
+    )
+    return final
+
+
+def validate_training_checkpoint(
+    checkpoint: Path,
+    *,
+    model_spec: Mapping[str, Any],
+    tier_path: Path,
+    selected_pairs_path: Path,
+    sft_path: Path,
+    training_config: Mapping[str, Any],
+) -> dict[str, Any]:
+    manifest_path = checkpoint / "checkpoint_manifest.json"
+    adapter_config = checkpoint / "adapter" / "adapter_config.json"
+    training_state = checkpoint / "training_state.pt"
+    if not manifest_path.is_file() or not adapter_config.is_file() or not training_state.is_file():
+        raise ValueError(f"incomplete training checkpoint: {checkpoint}")
+    manifest = read_json(manifest_path)
+    if manifest.get("stage") != "contextual":
+        raise ValueError("only contextual stage checkpoints can be resumed")
+    expected = {
+        "model_id": model_spec["model_id"],
+        "revision": model_spec["revision"],
+        "tier_sha256": sha256_file(tier_path),
+        "selected_pairs_sha256": sha256_file(selected_pairs_path),
+        "sft_sha256": sha256_file(sft_path),
+    }
+    mismatched = [key for key, value in expected.items() if manifest.get(key) != value]
+    if manifest.get("training_config") != dict(training_config):
+        mismatched.append("training_config")
+    if mismatched:
+        raise ValueError(f"training checkpoint provenance mismatch: {mismatched}")
+    return manifest
+
+
+def checkpoint_training_config(args: Any) -> dict[str, Any]:
+    return {
+        "max_length": args.max_length,
+        "dora_rank": args.dora_rank,
+        "dora_alpha": args.dora_alpha,
+        "dora_dropout": args.dora_dropout,
+        "dora_learning_rate": args.dora_learning_rate,
+        "embedding_learning_rate": args.embedding_learning_rate,
+        "warmup_ratio": args.warmup_ratio,
+        "min_lr_ratio": args.min_lr_ratio,
+    }
+
+
+def restore_training_checkpoint(
+    checkpoint: Path,
+    *,
+    optimizer: Any,
+    scheduler: Any,
+    torch: Any,
+) -> dict[str, Any]:
+    state = torch.load(
+        checkpoint / "training_state.pt",
+        map_location="cpu",
+        weights_only=False,
+    )
+    optimizer.load_state_dict(state.pop("optimizer"))
+    scheduler.load_state_dict(state.pop("scheduler"))
+    random.setstate(state.pop("python_rng_state"))
+    torch.set_rng_state(state.pop("torch_rng_state"))
+    torch.cuda.set_rng_state_all(state.pop("cuda_rng_state_all"))
+    return state
+
+
 def _parameter_collection_sha256(parameters: list[Any], torch: Any) -> str:
     digest = hashlib.sha256()
     for parameter in parameters:
@@ -302,23 +565,37 @@ def _train_stage(
     torch: Any,
     optimizer: Any,
     scheduler: Any,
-    trainable_parameters: list[Any],
+    trainable_parameters: list[tuple[str, Any]],
     gradient_accumulation: int,
     log_every: int,
     seed: int,
     first_step_parameter_groups: dict[str, list[Any]] | None = None,
     first_step_callback: Any | None = None,
+    checkpoint_every: int = 0,
+    checkpoint_callback: Any | None = None,
+    resume_state: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not examples:
         raise ValueError(f"training stage {stage} has no examples")
     model.train()
-    losses = []
-    optimizer_steps = 0
+    recent_losses = []
+    optimizer_steps = int(resume_state.get("optimizer_steps", 0)) if resume_state else 0
+    start_position = int(resume_state.get("position", 0)) if resume_state else 0
+    loss_count = int(resume_state.get("loss_count", 0)) if resume_state else 0
+    loss_sum = float(resume_state.get("loss_sum", 0.0)) if resume_state else 0.0
+    initial_loss = resume_state.get("initial_loss") if resume_state else None
+    final_loss = resume_state.get("final_loss") if resume_state else None
     optimizer.zero_grad(set_to_none=True)
     order = list(range(len(examples)))
     random.Random(f"{seed}:{stage}").shuffle(order)
-    first_step_checks = None
-    for position, example_index in enumerate(order, 1):
+    if not 0 <= start_position < len(order):
+        raise ValueError(
+            f"invalid resume position {start_position} for {len(order)} {stage} examples"
+        )
+    first_step_checks = resume_state.get("first_step_checks") if resume_state else None
+    accumulated_row_ids = []
+    for position in range(start_position + 1, len(order) + 1):
+        example_index = order[position - 1]
         example = examples[example_index]
         device = model.get_input_embeddings().weight.device
         input_ids = torch.tensor([example["input_ids"]], device=device)
@@ -336,7 +613,13 @@ def _train_stage(
         loss = outputs.loss
         if not torch.isfinite(loss):
             raise RuntimeError(f"non-finite loss at SFT row {example['id']}")
-        losses.append(float(loss.detach().cpu()))
+        loss_value = float(loss.detach().cpu())
+        recent_losses.append(loss_value)
+        loss_count += 1
+        loss_sum += loss_value
+        initial_loss = loss_value if initial_loss is None else initial_loss
+        final_loss = loss_value
+        accumulated_row_ids.append(example["id"])
         (loss / gradient_accumulation).backward()
         should_step = position % gradient_accumulation == 0 or position == len(order)
         if not should_step:
@@ -350,18 +633,54 @@ def _train_stage(
                 raise RuntimeError(
                     f"first-step gradient check failed for {stage}: {first_step_checks}"
                 )
-        torch.nn.utils.clip_grad_norm_(trainable_parameters, 1.0)
+        try:
+            gradient_norm = host_staged_clip_grad_norm(trainable_parameters, 1.0)
+        except RuntimeError:
+            dump_json_stdout(
+                {
+                    "event": "nonfinite_gradient",
+                    "stage": stage,
+                    "optimizer_steps": optimizer_steps,
+                    "examples": position,
+                    "accumulated_row_ids": accumulated_row_ids,
+                }
+            )
+            raise
         optimizer.step()
+        try:
+            _assert_finite_parameters(
+                trainable_parameters,
+                torch=torch,
+                context=f"after {stage} optimizer step {optimizer_steps + 1}",
+            )
+            _assert_finite_optimizer_state(
+                optimizer,
+                torch=torch,
+                context=f"after {stage} optimizer step {optimizer_steps + 1}",
+            )
+        except RuntimeError:
+            dump_json_stdout(
+                {
+                    "event": "nonfinite_optimizer_update",
+                    "stage": stage,
+                    "optimizer_steps": optimizer_steps + 1,
+                    "examples": position,
+                    "gradient_norm": gradient_norm,
+                    "accumulated_row_ids": accumulated_row_ids,
+                }
+            )
+            raise
         scheduler.step()
         optimizer.zero_grad(set_to_none=True)
         optimizer_steps += 1
+        accumulated_row_ids = []
         if optimizer_steps == 1 and first_step_callback is not None:
             callback_result = first_step_callback()
             if first_step_checks is None:
                 first_step_checks = {}
             first_step_checks.update(callback_result)
         if optimizer_steps % log_every == 0:
-            recent = losses[-log_every * gradient_accumulation :]
+            recent = recent_losses[-log_every * gradient_accumulation :]
             dump_json_stdout(
                 {
                     "event": "train",
@@ -369,16 +688,38 @@ def _train_stage(
                     "optimizer_steps": optimizer_steps,
                     "examples": position,
                     "recent_mean_loss": sum(recent) / len(recent),
+                    "gradient_norm": gradient_norm,
                     "gpu_peak_gib": torch.cuda.max_memory_allocated() / 1024**3,
+                }
+            )
+        if (
+            checkpoint_callback is not None
+            and checkpoint_every > 0
+            and optimizer_steps % checkpoint_every == 0
+        ):
+            checkpoint_callback(
+                {
+                    "stage": stage,
+                    "position": position,
+                    "optimizer_steps": optimizer_steps,
+                    "example_count": len(examples),
+                    "gradient_accumulation": gradient_accumulation,
+                    "seed": seed,
+                    "loss_count": loss_count,
+                    "loss_sum": loss_sum,
+                    "initial_loss": initial_loss,
+                    "final_loss": final_loss,
+                    "first_step_checks": first_step_checks,
                 }
             )
     return {
         "stage": stage,
         "examples": len(examples),
         "optimizer_steps": optimizer_steps,
-        "initial_loss": losses[0],
-        "final_loss": losses[-1],
-        "mean_loss": sum(losses) / len(losses),
+        "resumed_from_position": start_position,
+        "initial_loss": initial_loss,
+        "final_loss": final_loss,
+        "mean_loss": loss_sum / loss_count,
         "first_step_checks": first_step_checks,
     }
 
@@ -407,6 +748,7 @@ def validate_stage1_output(
     model_spec: Mapping[str, Any],
     tier_path: Path,
     sft_path: Path,
+    selected_pairs_path: Path | None = None,
 ) -> dict[str, Any]:
     manifest_path = output / "run_manifest.json"
     adapter_config = output / "adapter" / "adapter_config.json"
@@ -421,6 +763,10 @@ def validate_stage1_output(
         raise ValueError("stage-1 tokenizer tier hash does not match")
     if manifest.get("data", {}).get("sft", {}).get("sha256") != sha256_file(sft_path):
         raise ValueError("stage-1 SFT hash does not match")
+    if selected_pairs_path is not None and manifest.get("data", {}).get(
+        "selected_pairs", {}
+    ).get("sha256") != sha256_file(selected_pairs_path):
+        raise ValueError("stage-1 selected-pair hash does not match")
     training = manifest.get("training", {})
     if training.get("phase") != "stage1" or not training.get(
         "stage1_embedding_and_dora_examples"
@@ -439,6 +785,10 @@ def main() -> int:
         raise SystemExit(f"output directory is not empty: {args.output}")
     if args.gradient_accumulation < 1:
         raise SystemExit("--gradient-accumulation must be positive")
+    if args.checkpoint_every < 0:
+        raise SystemExit("--checkpoint-every cannot be negative")
+    if args.keep_checkpoints < 1:
+        raise SystemExit("--keep-checkpoints must be positive")
     if args.min_stage1_contexts_per_token < 1:
         raise SystemExit("--min-stage1-contexts-per-token must be positive")
     if (args.stop_after_stage1 or args.resume_stage1_output) and not args.two_stage:
@@ -447,6 +797,10 @@ def main() -> int:
         raise SystemExit("--stop-after-stage1 cannot set --max-stage2-examples")
     if args.resume_stage1_output and args.max_stage1_examples is not None:
         raise SystemExit("--resume-stage1-output cannot set --max-stage1-examples")
+    if args.resume_checkpoint and args.resume_stage1_output:
+        raise SystemExit("--resume-checkpoint cannot be combined with --resume-stage1-output")
+    if args.resume_checkpoint and not args.stop_after_stage1:
+        raise SystemExit("--resume-checkpoint currently requires --stop-after-stage1")
 
     import peft
     import tokenizers
@@ -468,12 +822,23 @@ def main() -> int:
         tier_path=args.tier,
     )
     stage1_manifest = None
+    checkpoint_manifest = None
     if args.resume_stage1_output:
         stage1_manifest = validate_stage1_output(
             args.resume_stage1_output,
             model_spec=spec,
             tier_path=args.tier,
             sft_path=args.sft,
+            selected_pairs_path=args.selected_pairs,
+        )
+    if args.resume_checkpoint:
+        checkpoint_manifest = validate_training_checkpoint(
+            args.resume_checkpoint,
+            model_spec=spec,
+            tier_path=args.tier,
+            selected_pairs_path=args.selected_pairs,
+            sft_path=args.sft,
+            training_config=checkpoint_training_config(args),
         )
     args.output.mkdir(parents=True, exist_ok=True)
     started = time.time()
@@ -487,6 +852,14 @@ def main() -> int:
     base_embedding_rows = int(model.get_input_embeddings().weight.shape[0])
     base_output_rows = int(model.get_output_embeddings().weight.shape[0])
     base_vocab_size = base_embedding_rows
+    token_inventory = selected_token_inventory(
+        tokenizer,
+        selected_pairs_path=args.selected_pairs,
+        tier_path=args.tier,
+    )
+    existing_token_ids = sorted(
+        {int(row["token_id"]) for row in token_inventory["existing"]}
+    )
     plan = expand_tokenizer(
         tokenizer,
         args.tier,
@@ -514,10 +887,17 @@ def main() -> int:
     )
     targets = attention_target_names(model)
     new_ids = [int(row["new_id"]) for row in plan]
+    selected_token_ids = sorted(set(existing_token_ids + new_ids))
+    if len(selected_token_ids) != int(token_inventory["canonical_surfaces"]):
+        raise ValueError("selected canonical surfaces do not map one-to-one to token IDs")
     tier_tokens = {str(row["token"]) for row in plan}
     if stage1_manifest:
         if int(stage1_manifest.get("new_token_count", -1)) != len(plan):
             raise ValueError("stage-1 new-token count does not match")
+        if int(stage1_manifest.get("selected_token_count", -1)) != len(
+            selected_token_ids
+        ):
+            raise ValueError("stage-1 selected-token count does not match")
         previous_training = stage1_manifest["training"]
         expected_adapter_settings = {
             "dora_rank": args.dora_rank,
@@ -537,13 +917,19 @@ def main() -> int:
             )
     trainable_token_indices = token_training_config(
         model,
-        new_ids,
+        selected_token_ids,
         tied=bool(initialization["tied"]),
     )
     if args.resume_stage1_output:
         model = peft.PeftModel.from_pretrained(
             model,
             args.resume_stage1_output / "adapter",
+            is_trainable=True,
+        )
+    elif args.resume_checkpoint:
+        model = peft.PeftModel.from_pretrained(
+            model,
+            args.resume_checkpoint / "adapter",
             is_trainable=True,
         )
     else:
@@ -628,28 +1014,31 @@ def main() -> int:
                 f"{len(underexposed)} selected tokens have fewer than "
                 f"{args.min_stage1_contexts_per_token} stage-1 contexts"
             )
-        new_id_set = set(new_ids)
-        observed_new_ids = {
+        selected_id_set = set(selected_token_ids)
+        observed_selected_ids = {
             token_id
             for example in stage1_examples
             for token_id in example["input_ids"]
-            if token_id in new_id_set
+            if token_id in selected_id_set
         }
-        missing_new_ids = sorted(new_id_set - observed_new_ids)
-        if missing_new_ids:
+        missing_selected_ids = sorted(selected_id_set - observed_selected_ids)
+        if missing_selected_ids:
             raise RuntimeError(
-                f"{len(missing_new_ids)} selected token IDs do not occur in tokenized train SFT"
+                f"{len(missing_selected_ids)} selected token IDs do not occur in tokenized "
+                "train SFT"
             )
 
-    embedding_parameters = []
-    dora_parameters = []
+    embedding_named_parameters = []
+    dora_named_parameters = []
     for name, parameter in model.named_parameters():
         if not parameter.requires_grad:
             continue
         if "trainable_tokens" in name:
-            embedding_parameters.append(parameter)
+            embedding_named_parameters.append((name, parameter))
         else:
-            dora_parameters.append(parameter)
+            dora_named_parameters.append((name, parameter))
+    embedding_parameters = [parameter for _, parameter in embedding_named_parameters]
+    dora_parameters = [parameter for _, parameter in dora_named_parameters]
     if args.resume_stage1_output:
         for parameter in embedding_parameters:
             parameter.requires_grad_(False)
@@ -659,7 +1048,10 @@ def main() -> int:
         require_new_token_embedding=not bool(args.resume_stage1_output),
     )
     write_json(args.output / "trainable_parameters.json", trainable_manifest)
-    validation_loss_before = _mean_loss(model, validation_examples, torch)
+    if checkpoint_manifest:
+        validation_loss_before = float(checkpoint_manifest["validation_loss_before"])
+    else:
+        validation_loss_before = _mean_loss(model, validation_examples, torch)
 
     def verify_old_rows_after_first_step() -> dict[str, bool]:
         after_first = embedding_prefix_sha256(base_input_weight, base_embedding_rows)
@@ -692,6 +1084,52 @@ def main() -> int:
             warmup_ratio=args.warmup_ratio,
             min_lr_ratio=args.min_lr_ratio,
         )
+        stage1_resume_state = None
+        if args.resume_checkpoint:
+            expected_checkpoint = {
+                "example_count": len(stage1_examples),
+                "gradient_accumulation": args.gradient_accumulation,
+                "seed": args.seed,
+            }
+            mismatched_checkpoint = [
+                key
+                for key, value in expected_checkpoint.items()
+                if int(checkpoint_manifest.get(key, -1)) != value
+            ]
+            if mismatched_checkpoint:
+                raise ValueError(
+                    f"training checkpoint settings mismatch: {mismatched_checkpoint}"
+                )
+            stage1_resume_state = restore_training_checkpoint(
+                args.resume_checkpoint,
+                optimizer=stage1_optimizer,
+                scheduler=stage1_scheduler,
+                torch=torch,
+            )
+
+        checkpoint_provenance = {
+            "model_id": spec["model_id"],
+            "revision": spec["revision"],
+            "tier_sha256": sha256_file(args.tier),
+            "selected_pairs_sha256": sha256_file(args.selected_pairs),
+            "sft_sha256": sha256_file(args.sft),
+            "validation_loss_before": validation_loss_before,
+            "git_commit": state["commit"],
+            "training_config": checkpoint_training_config(args),
+        }
+
+        def save_stage1_checkpoint(checkpoint_state: Mapping[str, Any]) -> None:
+            save_training_checkpoint(
+                args.output / "checkpoints",
+                model=model,
+                optimizer=stage1_optimizer,
+                scheduler=stage1_scheduler,
+                torch=torch,
+                state=checkpoint_state,
+                provenance=checkpoint_provenance,
+                keep=args.keep_checkpoints,
+            )
+
         stage_metrics.append(
             _train_stage(
                 model,
@@ -700,7 +1138,9 @@ def main() -> int:
                 torch=torch,
                 optimizer=stage1_optimizer,
                 scheduler=stage1_scheduler,
-                trainable_parameters=embedding_parameters + dora_parameters,
+                trainable_parameters=(
+                    embedding_named_parameters + dora_named_parameters
+                ),
                 gradient_accumulation=args.gradient_accumulation,
                 log_every=args.log_every,
                 seed=args.seed,
@@ -709,6 +1149,9 @@ def main() -> int:
                     "dora": dora_parameters,
                 },
                 first_step_callback=verify_old_rows_after_first_step,
+                checkpoint_every=args.checkpoint_every,
+                checkpoint_callback=save_stage1_checkpoint,
+                resume_state=stage1_resume_state,
             )
         )
         validation_loss_after_stage1 = _mean_loss(
@@ -741,7 +1184,7 @@ def main() -> int:
                 torch=torch,
                 optimizer=stage2_optimizer,
                 scheduler=stage2_scheduler,
-                trainable_parameters=dora_parameters,
+                trainable_parameters=dora_named_parameters,
                 gradient_accumulation=args.gradient_accumulation,
                 log_every=args.log_every,
                 seed=args.seed,
@@ -814,7 +1257,10 @@ def main() -> int:
     write_json(args.output / "training_metrics.json", metrics)
     manifest = {
         "schema_version": 1,
-        "method": "contextual translation SFT with new-token embeddings and q/k/v/o DoRA",
+        "method": (
+            "contextual translation SFT with selected existing/new-token embeddings "
+            "and q/k/v/o DoRA"
+        ),
         "git": state,
         "model": spec,
         "base_vocab_size": base_vocab_size,
@@ -822,6 +1268,8 @@ def main() -> int:
         "base_output_rows": base_output_rows,
         "expanded_vocab_size": expanded_vocab_size,
         "new_token_count": len(plan),
+        "existing_selected_token_count": len(existing_token_ids),
+        "selected_token_count": len(selected_token_ids),
         "added_token_policy": (
             "single_word=true only for strings bounded by ASCII alphanumerics; "
             "lstrip=false, rstrip=false, normalized=false"
@@ -858,9 +1306,19 @@ def main() -> int:
             "warmup_ratio": args.warmup_ratio,
             "min_lr_ratio": args.min_lr_ratio,
             "seed": args.seed,
+            "gradient_clip": "host-staged global L2 norm, max 1.0",
+            "finite_gradient_and_optimizer_checks": True,
+            "checkpoint_every_optimizer_steps": args.checkpoint_every,
+            "kept_periodic_checkpoints": args.keep_checkpoints,
         },
         "data": {
             "tier": {"path": str(args.tier), "sha256": sha256_file(args.tier)},
+            "selected_pairs": {
+                "path": str(args.selected_pairs),
+                "sha256": sha256_file(args.selected_pairs),
+                "semantic_pairs": token_inventory["semantic_pairs"],
+                "canonical_surfaces": token_inventory["canonical_surfaces"],
+            },
             "sft": {"path": str(args.sft), "sha256": sha256_file(args.sft)},
             "sft_manifest": {
                 "path": str(args.sft_manifest),
@@ -873,6 +1331,7 @@ def main() -> int:
             "tokenizer_round_trip": True,
             "mean_initialization": True,
             "trainable_scope": True,
+            "finite_gradient_and_optimizer_state": True,
             "old_embedding_rows_unchanged": True,
             "stage2_new_embedding_rows_unchanged": (
                 stage2_embedding_hash_before == stage2_embedding_hash_after
@@ -898,6 +1357,9 @@ def main() -> int:
                 str(args.resume_stage1_output)
                 if args.resume_stage1_output
                 else None
+            ),
+            "resumed_checkpoint": (
+                str(args.resume_checkpoint) if args.resume_checkpoint else None
             ),
         },
     }

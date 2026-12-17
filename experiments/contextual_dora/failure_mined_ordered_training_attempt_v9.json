@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "status": "FAILED_DURING_QWEN4_STAGE1",
+  "chain_id": "ordered-full-8ee112d87dc4",
+  "git_commit": "8ee112d87dc43bc51c9b5b2148164149ebcc8991",
+  "jobs": {
+    "qwen4_stage1": {
+      "slurm_job_id": "16497",
+      "state": "FAILED",
+      "elapsed": "1-01:43:02",
+      "logged_examples": 42560,
+      "logged_optimizer_steps": 2660,
+      "reconstructed_last_optimizer_step": 2668,
+      "declared_stage1_examples": 302774,
+      "failure_row": "unpc-218fc70f1c6a8894a1c1-en-zh"
+    },
+    "gemma4_stage1": {
+      "slurm_job_id": "16498",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "16499",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "16500",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    }
+  },
+  "evidence": {
+    "last_logged_recent_mean_loss": 0.7695074071874842,
+    "gpu_peak_gib": 87.27382612228394,
+    "failure_timing": "the first example after optimizer step 2668",
+    "failure_row_input_tokens": 141,
+    "failure_row_supervised_tokens": 42,
+    "failure_row_token_ids_valid": true,
+    "intermediate_checkpoint_available": false
+  },
+  "cause_assessment": {
+    "confidence": "probable, not directly observed",
+    "primary": "The generic global gradient clip directly gathered sharded per-GPU norms on one GPU. This bypassed the experiment's host-staging wrappers on a topology already observed to corrupt direct CUDA peer copies; a non-finite norm could then poison the optimizer update because error_if_nonfinite was disabled.",
+    "alternatives_not_excluded": [
+      "an intrinsic non-finite Qwen4 backward gradient",
+      "a non-finite AdamW optimizer state"
+    ],
+    "sample_corruption_unlikely": "The failing row and preceding accumulation batch had ordinary lengths, valid labels, and no exceptional token IDs."
+  },
+  "remedy": [
+    "aggregate gradient norms only after moving each local scalar to host memory",
+    "reject non-finite gradients before AdamW",
+    "verify trainable parameters and optimizer state after every update",
+    "save resumable adapter/optimizer/RNG checkpoints every 100 optimizer steps",
+    "train the selected existing exact-token rows as well as newly added rows"
+  ],
+  "preservation": "The ignored failed-chain output and Slurm log remain unchanged and are not reused"
+}
