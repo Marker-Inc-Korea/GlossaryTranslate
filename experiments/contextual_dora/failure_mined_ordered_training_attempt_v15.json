@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "status": "FAILED_BEFORE_OPTIMIZER_ON_SHARDED_OUTPUT_ALIGNMENT",
+  "chain_id": "ordered-full-99ab99f4dec5",
+  "git_commit": "99ab99f4dec527db026b675012153272f45d310a",
+  "jobs": {
+    "gemma4_stage1": {
+      "slurm_job_id": "16839",
+      "state": "FAILED",
+      "elapsed": "00:12:29",
+      "allocated_gpus": 2,
+      "optimizer_updates": 0,
+      "failure_phase": "pretraining validation forward pass",
+      "failure": "PEFT trainable-token output wrapper received a hidden state on cuda:1 while its wrapped output weight was on cuda:0"
+    },
+    "qwen4_stage1": {
+      "slurm_job_id": "16840",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "16841",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "16842",
+      "state": "CANCELLED_BEFORE_START"
+    }
+  },
+  "root_cause": "PEFT installs trainable-token wrappers after Accelerate device-map dispatch. Its untied linear output wrapper bypasses the wrapped base layer's Accelerate input-alignment hook.",
+  "replacement": "experiments/contextual_dora/failure_mined_ordered_training_plan_v15.json",
+  "preservation": "The failed ignored output and Slurm log remain unchanged; no optimizer state exists to resume."
+}

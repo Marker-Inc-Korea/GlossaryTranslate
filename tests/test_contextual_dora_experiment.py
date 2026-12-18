@@ -97,6 +97,7 @@ from experiments.contextual_dora.modeling import (
     extend_bpe_model_payload,
     install_cuda_peer_staged_loss,
     install_cuda_peer_staging,
+    install_trainable_token_input_alignment,
     load_model_and_tokenizer,
     load_model_spec,
     register_existing_tokens,
@@ -3281,6 +3282,66 @@ def test_cuda_peer_staged_loss_routes_labels_through_cpu() -> None:
     assert result == "loss"
     assert captured["labels"].transfers == ("cpu", "cuda:1")
     assert captured["labels"].device == FakeDevice("cuda:1")
+
+
+def test_trainable_token_wrapper_alignment_stages_hidden_state_through_cpu() -> None:
+    class FakeDevice:
+        def __init__(self, value):
+            text = str(value)
+            self.type, _, index = text.partition(":")
+            self.index = int(index) if index else None
+
+        def __eq__(self, other):
+            return (
+                isinstance(other, FakeDevice)
+                and self.type == other.type
+                and self.index == other.index
+            )
+
+        def __str__(self):
+            return self.type if self.index is None else f"{self.type}:{self.index}"
+
+    class FakeTensor:
+        def __init__(self, device, transfers=()):
+            self.device = device if isinstance(device, FakeDevice) else FakeDevice(device)
+            self.transfers = transfers
+
+        def to(self, device, non_blocking=False):
+            target = FakeDevice(device)
+            return FakeTensor(target, self.transfers + (str(target),))
+
+    class FakeTorch:
+        @staticmethod
+        def is_tensor(value):
+            return isinstance(value, FakeTensor)
+
+    class FakeWrapper:
+        def __init__(self):
+            base_layer = type("BaseLayer", (), {"weight": FakeTensor("cuda:1")})()
+            self.token_adapter = type("TokenAdapter", (), {"base_layer": base_layer})()
+            self.hook = None
+
+        def register_forward_pre_hook(self, hook, *, with_kwargs):
+            assert with_kwargs is True
+            self.hook = hook
+            return object()
+
+    wrapper = FakeWrapper()
+
+    class FakeModel:
+        def named_modules(self):
+            return [("lm_head", wrapper)]
+
+    metadata = install_trainable_token_input_alignment(
+        FakeModel(), FakeTorch(), stage_cuda_peer_copies=True
+    )
+    args, kwargs = wrapper.hook(wrapper, (FakeTensor("cuda:0"), "other"), {})
+
+    assert metadata["installed"] == ["lm_head"]
+    assert kwargs == {}
+    assert args[0].device == FakeDevice("cuda:1")
+    assert args[0].transfers == ("cpu", "cuda:1")
+    assert args[1] == "other"
 
 
 def test_candidate_encoding_ids_accepts_hf_lists_and_tokenizers_encodings() -> None:

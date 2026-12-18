@@ -13,6 +13,7 @@ from experiments.contextual_dora.common import read_json, sha256_file, write_jso
 from experiments.contextual_dora.modeling import (
     expand_bpe_tokenizer,
     initialize_mean_embeddings,
+    install_trainable_token_input_alignment,
     load_model_and_tokenizer,
     load_model_spec,
     require_slurm_cuda,
@@ -131,6 +132,11 @@ def _prepare_variant(
             model,
             args.training_output / "adapter",
             is_trainable=False,
+        )
+        install_trainable_token_input_alignment(
+            model,
+            torch,
+            stage_cuda_peer_copies=bool(spec.get("stage_cuda_peer_copies", False)),
         )
     return model, tokenizer, manifest
 

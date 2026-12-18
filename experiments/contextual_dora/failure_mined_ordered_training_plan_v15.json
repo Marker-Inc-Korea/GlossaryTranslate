@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "status": "DECLARED_BEFORE_GPU_SUBMISSION",
+  "method": "Two-GPU ordered BPE-merge embedding plus DoRA training with PEFT wrapper device alignment",
+  "supersedes_execution_plan": "experiments/contextual_dora/failure_mined_ordered_training_plan_v14.json",
+  "unchanged_inputs_and_method": "All data hashes, row counts, BPE behavior, trainable parameter scopes, optimization settings, two-GPU resources, phase order, and evaluations are inherited from v14.",
+  "device_alignment": {
+    "scope": "every PEFT trainable-token input and untied output wrapper",
+    "target": "the wrapped base layer weight device",
+    "cross_cuda_copy": "stage through CPU before copying to the destination GPU",
+    "training_and_evaluation": true
+  },
+  "input_evidence": {
+    "resource_plan": "experiments/contextual_dora/failure_mined_ordered_training_plan_v14.json",
+    "bpe_preflight": "experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json",
+    "semantic_pairs": 500,
+    "stage1_contextual_rows": 302774,
+    "stage2_remaining_rows": 128106,
+    "validation_rows_available": 4500
+  },
+  "execution_order": [
+    "gemma4_stage1_train_and_test",
+    "qwen4_stage1_train_and_test",
+    "gemma4_stage2_remaining_train_and_test",
+    "qwen4_stage2_remaining_train_and_test"
+  ],
+  "resources": {
+    "gemma4_gpus": 2,
+    "qwen4_gpus": 2,
+    "scheduler": "Slurm afterok dependency chain"
+  },
+  "output_template": "results/contextual-dora-failure-mined-v7-exact/ordered-full/<chain-id>/<model-key>/<stage1-or-stage2>/",
+  "entrypoints": {
+    "phase": "experiments/slurm/run_contextual_dora_v7_ordered_phase.sh",
+    "submit": "experiments/slurm/submit_contextual_dora_v7_ordered.sh"
+  },
+  "failed_attempt": "experiments/contextual_dora/failure_mined_ordered_training_attempt_v15.json",
+  "preservation": "Do not modify or overwrite prior inputs, runs, reports, failed outputs, raw public-derived terms, learned artifacts, or .omx state."
+}

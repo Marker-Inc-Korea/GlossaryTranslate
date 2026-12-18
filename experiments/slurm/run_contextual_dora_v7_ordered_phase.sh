@@ -25,7 +25,7 @@ esac
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
 MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
-PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v14.json"
+PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v15.json"
 BPE_PREFLIGHT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json"
 INPUT_RESULT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_exact_input_result_v7.json"
 FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"
@@ -121,7 +121,7 @@ else
   training_phase_args+=(--resume-stage1-output "$STAGE1_OUTPUT")
 fi
 
-echo "ORDERED_BPE_V13_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
+echo "ORDERED_BPE_V15_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
 "$PYTHON" experiments/contextual_dora/train.py \
   --model-config "$MODEL_CONFIG" \
   --model-key "$MODEL_KEY" \
@@ -187,4 +187,4 @@ for suite in validation heldout fixed-test; do
     --output "$evaluation_dir/summary.json"
 done
 
-echo "ORDERED_BPE_V13_COMPLETE CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
+echo "ORDERED_BPE_V15_COMPLETE CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"

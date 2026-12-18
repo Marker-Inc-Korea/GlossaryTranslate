@@ -32,6 +32,7 @@ from experiments.contextual_dora.modeling import (
     expand_bpe_tokenizer,
     git_state,
     initialize_mean_embeddings,
+    install_trainable_token_input_alignment,
     load_model_and_tokenizer,
     load_model_spec,
     require_slurm_cuda,
@@ -957,6 +958,12 @@ def main() -> int:
         )
         model = peft.get_peft_model(model, config)
 
+    token_input_alignment = install_trainable_token_input_alignment(
+        model,
+        torch,
+        stage_cuda_peer_copies=bool(spec.get("stage_cuda_peer_copies", False)),
+    )
+
     if hasattr(model, "enable_input_require_grads"):
         model.enable_input_require_grads()
     if hasattr(model, "gradient_checkpointing_enable"):
@@ -1295,6 +1302,7 @@ def main() -> int:
         ),
         "initialization": {"method": "mean of original subtokens", **initialization},
         "trainable_token_indices": trainable_token_indices,
+        "trainable_token_input_alignment": token_input_alignment,
         "attention_targets": {
             "count": len(targets),
             "first_20": targets[:20],

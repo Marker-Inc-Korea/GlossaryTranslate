@@ -159,6 +159,66 @@ def install_cuda_peer_staged_loss(model: Any, torch: Any) -> None:
     model.loss_function = staged_loss
 
 
+def install_trainable_token_input_alignment(
+    model: Any,
+    torch: Any,
+    *,
+    stage_cuda_peer_copies: bool,
+) -> dict[str, Any]:
+    """Align PEFT trainable-token wrapper inputs with their base-layer device.
+
+    PEFT installs trainable-token wrappers after Accelerate has dispatched the base
+    model. The wrapper calls ``torch.nn.functional.linear`` directly for an untied
+    output head, bypassing the base layer's Accelerate input-alignment hook. On a
+    sharded model this can leave the final hidden state and output weight on different
+    GPUs. Install a pre-hook on every trainable-token wrapper and preserve this
+    project's host-staged CUDA-copy policy when the devices differ.
+    """
+
+    installed = []
+    existing = []
+
+    def align_input(module: Any, args: tuple[Any, ...], kwargs: dict[str, Any]):
+        if not args or not torch.is_tensor(args[0]):
+            return args, kwargs
+        value = args[0]
+        weight = module.token_adapter.base_layer.weight
+        target = weight.device
+        if value.device == target:
+            return args, kwargs
+        if (
+            stage_cuda_peer_copies
+            and value.device.type == "cuda"
+            and target.type == "cuda"
+        ):
+            value = value.to("cpu", non_blocking=False).to(
+                target, non_blocking=False
+            )
+        else:
+            value = value.to(target)
+        return (value, *args[1:]), kwargs
+
+    for name, module in model.named_modules():
+        token_adapter = getattr(module, "token_adapter", None)
+        base_layer = getattr(token_adapter, "base_layer", None)
+        weight = getattr(base_layer, "weight", None)
+        if not torch.is_tensor(weight):
+            continue
+        if getattr(module, "_glossaryrag_token_input_alignment", None) is not None:
+            existing.append(name)
+            continue
+        handle = module.register_forward_pre_hook(align_input, with_kwargs=True)
+        module._glossaryrag_token_input_alignment = handle
+        installed.append(name)
+    if not installed and not existing:
+        raise RuntimeError("PEFT trainable-token wrappers were not found")
+    return {
+        "installed": installed,
+        "already_installed": existing,
+        "host_staged_cuda_copies": bool(stage_cuda_peer_copies),
+    }
+
+
 def load_model_and_tokenizer(
     spec: Mapping[str, Any],
     *,

@@ -294,6 +294,16 @@ three-GPU per-user QOS limit while another user-owned GPU allocation was active,
 by model loading or training. See `failure_mined_ordered_training_attempt_v14.json`
 and `failure_mined_ordered_training_plan_v14.json`.
 
+The first two-GPU Gemma replacement then stopped during its pretraining validation
+forward pass, before any optimizer update. PEFT had wrapped the untied output head
+after Accelerate dispatched the base model and its wrapper called the linear
+operation directly, bypassing Accelerate's input-device alignment. The final hidden
+state was therefore on the second GPU while the output weight remained on the first.
+The v15 replacement installs an explicit host-staged input-alignment pre-hook on each
+trainable-token wrapper in both training and trained-model evaluation. See
+`failure_mined_ordered_training_attempt_v15.json` and
+`failure_mined_ordered_training_plan_v15.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0

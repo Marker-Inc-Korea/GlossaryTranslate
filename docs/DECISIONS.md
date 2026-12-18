@@ -1054,3 +1054,26 @@ GPU capacity.
 replacement declaration are
 `experiments/contextual_dora/failure_mined_ordered_training_attempt_v14.json` and
 `experiments/contextual_dora/failure_mined_ordered_training_plan_v14.json`.
+
+## 37. Align PEFT trainable-token wrapper inputs after model dispatch
+
+**Date:** 2026-12-19
+
+**Decision:** Keep the two-GPU model-parallel resource declaration and install an
+explicit forward pre-hook on every PEFT trainable-token wrapper. Before the wrapper
+operates, move its first tensor argument to the wrapped base layer's weight device.
+When both endpoints are CUDA devices, stage the copy through host memory, matching
+the existing protection for unreliable direct peer copies. Reinstall the same hook
+after loading a trained adapter for evaluation.
+
+**Reason:** Two-GPU Gemma job `16839` loaded and tokenized its inputs but failed in
+the pretraining validation forward pass before any optimizer update. PEFT wraps the
+untied output head after Accelerate dispatch and invokes `F.linear` directly, so the
+base output layer's Accelerate input-alignment hook is bypassed. The hidden state was
+on the second GPU while the output weight was on the first. This is a device-routing
+defect, not a data, loss, or model-capacity failure.
+
+**Execution:** Preserve the failed chain and cancel its unstarted dependents. The
+aggregate failure record and replacement declaration are
+`experiments/contextual_dora/failure_mined_ordered_training_attempt_v15.json` and
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v15.json`.
