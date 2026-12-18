@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=gr-v7-b1-gemma
 #SBATCH --partition=batch
-#SBATCH --gres=gpu:rtx6000:1
+#SBATCH --gres=gpu:rtx6000:2
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=128G
 #SBATCH --time=7-00:00:00
@@ -9,4 +9,4 @@
 
 set -euo pipefail
 exec bash "$PROJECT_DIR/experiments/slurm/run_contextual_dora_v7_ordered_phase.sh" \
-  gemma4-31b stage1
+  gemma4-31b-2gpu stage1

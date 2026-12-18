@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "status": "DECLARED_BEFORE_GPU_SUBMISSION",
+  "method": "Two-GPU ordered full BPE-merge embedding plus self-attention DoRA training",
+  "supersedes_execution_plan": "experiments/contextual_dora/failure_mined_ordered_training_plan_v13.json",
+  "unchanged_inputs_and_method": "All input hashes, row counts, BPE behavior, trainable parameter scopes, optimization settings, phase order, and evaluations are inherited byte-for-byte from v13.",
+  "input_evidence": {
+    "plan": "experiments/contextual_dora/failure_mined_ordered_training_plan_v13.json",
+    "bpe_preflight": "experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json",
+    "semantic_pairs": 500,
+    "stage1_contextual_rows": 302774,
+    "stage2_remaining_rows": 128106,
+    "validation_rows_available": 4500
+  },
+  "execution_order": [
+    "gemma4_stage1_train_and_test",
+    "qwen4_stage1_train_and_test",
+    "gemma4_stage2_remaining_train_and_test",
+    "qwen4_stage2_remaining_train_and_test"
+  ],
+  "resources": {
+    "gemma4": {
+      "model_key": "gemma4-31b-2gpu",
+      "gpus": 2,
+      "stage1_walltime": "7-00:00:00",
+      "stage2_walltime": "5-00:00:00"
+    },
+    "qwen4": {
+      "model_key": "qwen4-35b-a3b",
+      "gpus": 2,
+      "stage1_walltime": "7-00:00:00",
+      "stage2_walltime": "5-00:00:00"
+    },
+    "scheduler": "Slurm afterok dependency chain",
+    "known_qos_limit": "The account QOS permits at most three allocated GPUs per user; a two-GPU phase can run alongside the existing one-GPU demo allocation but not alongside another training allocation."
+  },
+  "output_template": "results/contextual-dora-failure-mined-v7-exact/ordered-full/<chain-id>/<model-key>/<stage1-or-stage2>/",
+  "entrypoints": {
+    "phase": "experiments/slurm/run_contextual_dora_v7_ordered_phase.sh",
+    "submit": "experiments/slurm/submit_contextual_dora_v7_ordered.sh"
+  },
+  "cancelled_attempt": "experiments/contextual_dora/failure_mined_ordered_training_attempt_v14.json",
+  "preservation": "Do not modify or overwrite prior inputs, runs, reports, cancelled outputs, raw public-derived terms, learned artifacts, or .omx state."
+}

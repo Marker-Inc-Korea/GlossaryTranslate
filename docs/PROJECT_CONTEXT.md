@@ -285,6 +285,15 @@ the AddedToken inventory unchanged. The aggregate evidence and replacement decla
 are `failure_mined_bpe_merge_preflight_v13.json` and
 `failure_mined_ordered_training_plan_v13.json`.
 
+The first BPE-merge Gemma run was submitted with one GPU even though the user had
+explicitly requested two. It was healthy through 50 optimizer updates but was
+cancelled rather than continuing with the wrong resource declaration. The v14
+replacement keeps the data, method, and phase order unchanged and requests two RTX
+PRO 6000 GPUs for both Gemma and Qwen. The prior Qwen waits were caused by the
+three-GPU per-user QOS limit while another user-owned GPU allocation was active, not
+by model loading or training. See `failure_mined_ordered_training_attempt_v14.json`
+and `failure_mined_ordered_training_plan_v14.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
@@ -327,7 +336,7 @@ are `failure_mined_bpe_merge_preflight_v13.json` and
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Complete the declared BPE-merge ordered run and preserve phase-level predictions:
+6. Complete the declared two-GPU BPE-merge ordered run and preserve phase-level predictions:
    Gemma4 stage 1, Qwen4 stage 1, Gemma4 remaining data, then Qwen4 remaining data.
 
 ## Starting a new OMX session

@@ -25,7 +25,7 @@ esac
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
 MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
-PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v13.json"
+PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v14.json"
 BPE_PREFLIGHT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json"
 INPUT_RESULT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_exact_input_result_v7.json"
 FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"

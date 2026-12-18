@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "status": "CANCELLED_TO_CORRECT_GPU_COUNT",
+  "chain_id": "ordered-full-3ef944244890",
+  "git_commit": "3ef944244890e70572727a22af61bc66de94a847",
+  "jobs": {
+    "gemma4_stage1": {
+      "slurm_job_id": "16829",
+      "state": "CANCELLED",
+      "elapsed": "00:49:52",
+      "allocated_gpus": 1,
+      "optimizer_updates_logged": 50,
+      "examples_logged": 800,
+      "last_recent_mean_loss": 6.32001829650253,
+      "checkpoint_written": false
+    },
+    "qwen4_stage1": {
+      "slurm_job_id": "16830",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "16831",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "16832",
+      "state": "CANCELLED_BEFORE_START"
+    }
+  },
+  "reason": "The user explicitly requested two GPUs for training, but the Gemma wrapper requested one. The run was healthy and was cancelled solely to correct the resource declaration.",
+  "replacement": "experiments/contextual_dora/failure_mined_ordered_training_plan_v14.json",
+  "preservation": "The ignored output and Slurm log remain unchanged; no one-GPU optimizer state is reused."
+}

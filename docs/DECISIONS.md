@@ -1030,3 +1030,27 @@ AddedToken run and replacement declaration are
 `failure_mined_ordered_training_plan_v13.json`. GPU work remains Slurm-only and prior
 inputs, cancelled outputs, raw terms, adapters, and `.omx/` state remain preserved and
 uncommitted.
+
+## 36. Honor the two-GPU request for both ordered models
+
+**Date:** 2026-12-18
+
+**Decision:** Cancel the healthy one-GPU Gemma BPE run and its unstarted dependent
+jobs, then restart the unchanged ordered experiment with two RTX PRO 6000 GPUs for
+both Gemma and Qwen. Do not resume the one-GPU optimizer state or overwrite its
+output. The data, BPE construction, trainable parameters, optimization settings,
+phase order, and paired evaluations remain unchanged.
+
+**Reason:** The one-GPU Gemma setting was an execution choice intended to start work
+while two-GPU jobs were constrained, but it contradicted the user's explicit
+two-GPU instruction. Job `16829` was healthy through 50 optimizer updates and was
+cancelled solely to correct that resource declaration. Historical Qwen job `16537`
+and the first 250-document mining submission were held by `QOSMaxGRESPerUser`: the
+account QOS permits at most three GPUs per user, and another one-GPU demo allocation
+was active, so a two-GPU job could not start while another experiment also occupied
+GPU capacity.
+
+**Execution:** Preserve the cancelled chain and its log. The aggregate record and
+replacement declaration are
+`experiments/contextual_dora/failure_mined_ordered_training_attempt_v14.json` and
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v14.json`.
