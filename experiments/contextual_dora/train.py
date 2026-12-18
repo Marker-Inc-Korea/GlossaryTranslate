@@ -29,12 +29,11 @@ from experiments.contextual_dora.modeling import (
     attention_target_names,
     dump_json_stdout,
     embedding_prefix_sha256,
-    expand_tokenizer,
+    expand_bpe_tokenizer,
     git_state,
     initialize_mean_embeddings,
     load_model_and_tokenizer,
     load_model_spec,
-    register_existing_tokens,
     require_slurm_cuda,
     token_training_config,
     tokenizer_effective_vocab_size,
@@ -861,17 +860,15 @@ def main() -> int:
     existing_token_ids = sorted(
         {int(row["token_id"]) for row in token_inventory["existing"]}
     )
-    existing_registration = register_existing_tokens(
-        tokenizer,
-        token_inventory["existing"],
-        tokenizers,
-    )
-    plan = expand_tokenizer(
+    bpe_expansion = expand_bpe_tokenizer(
         tokenizer,
         args.tier,
+        token_inventory["existing"],
         tokenizers,
         base_vocab_size=base_embedding_rows,
     )
+    plan = list(bpe_expansion["initialization_plan"])
+    selected_bpe_rows = list(bpe_expansion["selected"])
     expanded_vocab_size = tokenizer_effective_vocab_size(tokenizer)
     required_rows = max(expanded_vocab_size, base_embedding_rows)
     if required_rows != base_embedding_rows:
@@ -882,7 +879,7 @@ def main() -> int:
         tokenizer,
         plan,
         args.output / "tokenizer",
-        existing=token_inventory["existing"],
+        selected=selected_bpe_rows,
     )
     write_initialization_plan(args.output / "embedding_init_plan.jsonl", plan)
 
@@ -897,11 +894,14 @@ def main() -> int:
         else embedding_prefix_sha256(base_output_weight, base_output_rows)
     )
     targets = attention_target_names(model)
-    new_ids = [int(row["new_id"]) for row in plan]
-    selected_token_ids = sorted(set(existing_token_ids + new_ids))
-    if len(selected_token_ids) != int(token_inventory["canonical_surfaces"]):
-        raise ValueError("selected canonical surfaces do not map one-to-one to token IDs")
-    tier_tokens = {str(row["token"]) for row in plan}
+    selected_token_ids = sorted(
+        {int(row["token_id"]) for row in selected_bpe_rows}
+    )
+    tier_tokens = {
+        str(row["token"])
+        for row in selected_bpe_rows
+        if row["origin"] == "missing"
+    }
     if stage1_manifest:
         if int(stage1_manifest.get("new_token_count", -1)) != len(plan):
             raise ValueError("stage-1 new-token count does not match")
@@ -1269,8 +1269,8 @@ def main() -> int:
     manifest = {
         "schema_version": 1,
         "method": (
-            "contextual translation SFT with selected existing/new-token embeddings "
-            "and q/k/v/o DoRA"
+            "contextual translation SFT with selected BPE-merge token embeddings and "
+            "q/k/v/o DoRA"
         ),
         "git": state,
         "model": spec,
@@ -1280,11 +1280,18 @@ def main() -> int:
         "expanded_vocab_size": expanded_vocab_size,
         "new_token_count": len(plan),
         "existing_selected_token_count": len(existing_token_ids),
-        "existing_token_registration": existing_registration,
+        "bpe_merge_expansion": {
+            key: value
+            for key, value in bpe_expansion.items()
+            if key not in {"initialization_plan", "selected", "unsupported"}
+        },
+        "bpe_supported_surface_count": len(selected_bpe_rows),
+        "bpe_unsupported_surface_count": len(bpe_expansion["unsupported"]),
         "selected_token_count": len(selected_token_ids),
-        "added_token_policy": (
-            "single_word=true only for strings bounded by ASCII alphanumerics; "
-            "lstrip=false, rstrip=false, normalized=false"
+        "tokenizer_expansion_policy": (
+            "preserve the base pre-tokenizer and token IDs; prepend only the BPE "
+            "merge paths required to compose selected single-segment surfaces; do "
+            "not register selected surfaces as AddedToken entries"
         ),
         "initialization": {"method": "mean of original subtokens", **initialization},
         "trainable_token_indices": trainable_token_indices,

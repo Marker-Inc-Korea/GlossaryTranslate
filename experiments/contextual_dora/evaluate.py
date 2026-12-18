@@ -11,11 +11,10 @@ from typing import Any
 
 from experiments.contextual_dora.common import read_json, sha256_file, write_json
 from experiments.contextual_dora.modeling import (
-    expand_tokenizer,
+    expand_bpe_tokenizer,
     initialize_mean_embeddings,
     load_model_and_tokenizer,
     load_model_spec,
-    register_existing_tokens,
     require_slurm_cuda,
     tokenizer_effective_vocab_size,
     verify_mean_embeddings,
@@ -92,19 +91,21 @@ def _prepare_variant(
         return model, tokenizer, None
 
     base_embedding_rows = int(model.get_input_embeddings().weight.shape[0])
-    if args.selected_pairs is not None:
-        inventory = selected_token_inventory(
-            tokenizer,
-            selected_pairs_path=args.selected_pairs,
-            tier_path=args.tier,
-        )
-        register_existing_tokens(tokenizer, inventory["existing"], tokenizers)
-    plan = expand_tokenizer(
+    if args.selected_pairs is None:
+        raise ValueError("--selected-pairs is required for BPE-expanded variants")
+    inventory = selected_token_inventory(
+        tokenizer,
+        selected_pairs_path=args.selected_pairs,
+        tier_path=args.tier,
+    )
+    expansion = expand_bpe_tokenizer(
         tokenizer,
         args.tier,
+        inventory["existing"],
         tokenizers,
         base_vocab_size=base_embedding_rows,
     )
+    plan = list(expansion["initialization_plan"])
     required_rows = max(
         tokenizer_effective_vocab_size(tokenizer),
         base_embedding_rows,

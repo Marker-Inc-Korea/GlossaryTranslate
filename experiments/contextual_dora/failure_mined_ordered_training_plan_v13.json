@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "status": "DECLARED_BEFORE_GPU_SUBMISSION",
+  "method": "Gemma-first ordered full BPE-merge embedding plus self-attention DoRA training",
+  "supersedes_execution_plan": "experiments/contextual_dora/failure_mined_ordered_training_plan_v12.json",
+  "input_evidence": {
+    "path": "experiments/contextual_dora/failure_mined_exact_input_result_v7.json",
+    "bpe_preflight": "experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json",
+    "source_selection_sha256": "b5a71ee02dc81086cfeb1d25545003f693860bba3329d5f11c1bfa85539f25d6",
+    "semantic_pairs": 500,
+    "canonical_surfaces": 871,
+    "stage1_contextual_rows": 302774,
+    "stage2_remaining_rows": 128106,
+    "validation_rows_available": 4500
+  },
+  "models": {
+    "first": "gemma4-31b",
+    "second": "qwen4-35b-a3b"
+  },
+  "execution_order": [
+    "gemma4_stage1_train_and_test",
+    "qwen4_stage1_train_and_test",
+    "gemma4_stage2_remaining_train_and_test",
+    "qwen4_stage2_remaining_train_and_test"
+  ],
+  "tokenizer_behavior": {
+    "base_pre_tokenizer": "unchanged",
+    "base_token_ids": "unchanged",
+    "selected_added_tokens": 0,
+    "merge_construction": "Start from each supported surface's primitive BPE symbols, repeatedly merge the most frequent adjacent pair with deterministic existing-rank and lexical tie breaks, prepend the required paths, and preserve all unrelated base merges in their original order.",
+    "new_rows": "Add every missing final or intermediate BPE symbol after the model's preserved embedding rows.",
+    "initialization": "Initialize selected final rows from the arithmetic mean of their original base subtokens and intermediate rows from the arithmetic mean of their primitive base symbols.",
+    "context_mapping": "Train the naturally emitted leading-space token variant when the unchanged base tokenizer already represents that exact surface as one boundary-bearing BPE token; otherwise train the canonical composed token ID.",
+    "qwen_limit": "Keep all 500 semantic pairs in contextual SFT, but do not make 201 cross-pre-tokenizer surfaces into one token. Their translation behavior is learned through DoRA, not a tokenizer exception."
+  },
+  "stage1": {
+    "rows": 302774,
+    "epochs": 1,
+    "trainable": "supported selected BPE token embedding deltas and language self-attention q/k/v/o DoRA",
+    "gemma4": {
+      "supported_surfaces": 871,
+      "selected_token_rows": 871,
+      "new_vocabulary_rows_including_intermediates": 1506
+    },
+    "qwen4": {
+      "supported_surfaces": 670,
+      "unsupported_cross_pre_tokenizer_surfaces": 201,
+      "selected_token_rows": 670,
+      "new_vocabulary_rows_including_intermediates": 891
+    }
+  },
+  "stage2": {
+    "rows": 128106,
+    "epochs": 1,
+    "initialization": "the same model's completed stage-1 adapter",
+    "trainable": "language self-attention q/k/v/o DoRA only",
+    "frozen": "all selected-token embedding deltas and every base embedding row",
+    "legacy_sft_stage_label": "general_replay",
+    "preferred_description": "previously unused remaining training data"
+  },
+  "optimization": {
+    "gradient_accumulation": 16,
+    "max_length": 2048,
+    "dora_rank": 16,
+    "dora_alpha": 32,
+    "dora_dropout": 0.05,
+    "dora_learning_rate": 0.00006,
+    "embedding_learning_rate_stage1": 0.00003,
+    "scheduler": "independent cosine schedule with 3% warmup and 15% minimum learning-rate ratio per phase",
+    "gradient_clipping": "global L2 max 1.0 with device-local norms aggregated through CPU",
+    "finite_checks": "reject non-finite gradients before AdamW and reject non-finite trainable parameters or optimizer state after every update",
+    "stage1_checkpointing": "atomically save adapter, optimizer, scheduler, cursor, and RNG state every 100 optimizer steps; retain the latest two",
+    "seed": 17
+  },
+  "testing": {
+    "after_every_phase": true,
+    "suites": [
+      "document-disjoint validation",
+      "document-disjoint heldout",
+      "fixed TICO/WMT pilot"
+    ],
+    "modes": [
+      "no_term",
+      "proper"
+    ],
+    "stage1_variants": [
+      "base",
+      "expanded_init",
+      "contextual_trained"
+    ],
+    "stage2_variants": [
+      "stage1 base/expanded_init predictions reused byte-for-byte",
+      "stage2 contextual_trained"
+    ],
+    "performance_threshold_blocks_next_phase": false
+  },
+  "resources": {
+    "qwen4": {
+      "gpus": 2,
+      "stage1_walltime": "7-00:00:00",
+      "stage2_walltime": "5-00:00:00"
+    },
+    "gemma4": {
+      "gpus": 1,
+      "memory": "128G",
+      "stage1_walltime": "7-00:00:00",
+      "stage2_walltime": "5-00:00:00"
+    },
+    "scheduler": "Slurm afterok dependency chain"
+  },
+  "output_template": "results/contextual-dora-failure-mined-v7-exact/ordered-full/<chain-id>/<model-key>/<stage1-or-stage2>/",
+  "entrypoints": {
+    "phase": "experiments/slurm/run_contextual_dora_v7_ordered_phase.sh",
+    "submit": "experiments/slurm/submit_contextual_dora_v7_ordered.sh"
+  },
+  "failure_evidence": "experiments/contextual_dora/failure_mined_ordered_training_attempt_v13.json",
+  "preservation": "Do not modify or overwrite prior v5, v6, v7 inputs, runs, reports, cancelled outputs, or raw public-derived terms."
+}

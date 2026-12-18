@@ -94,6 +94,7 @@ from experiments.contextual_dora.incremental_failure_mining import (
 )
 from experiments.contextual_dora.modeling import (
     attention_target_names,
+    extend_bpe_model_payload,
     install_cuda_peer_staged_loss,
     install_cuda_peer_staging,
     load_model_and_tokenizer,
@@ -2821,6 +2822,101 @@ def test_register_existing_tokens_preserves_rows_and_makes_atomic() -> None:
         "vocabulary_rows_after": 10,
     }
     assert tokenizer.get_added_vocab() == {"known": 7}
+
+
+def test_extend_bpe_model_payload_preserves_ids_and_prepends_merge_path() -> None:
+    payload = {
+        "model": {
+            "type": "BPE",
+            "vocab": {"a": 0, "b": 1, "c": 2, "ab": 3},
+            "merges": [["a", "b"]],
+        }
+    }
+    result = extend_bpe_model_payload(
+        payload,
+        [
+            {
+                "token": "ab",
+                "token_hash": "existing",
+                "origin": "existing",
+                "primitive_tokens": ["a", "b"],
+                "primitive_ids": [0, 1],
+                "old_subtoken_ids": [3],
+                "expected_id": 3,
+            },
+            {
+                "token": "abc",
+                "token_hash": "missing",
+                "origin": "missing",
+                "primitive_tokens": ["a", "b", "c"],
+                "primitive_ids": [0, 1, 2],
+                "old_subtoken_ids": [3, 2],
+                "expected_id": None,
+            },
+        ],
+        first_new_id=4,
+    )
+
+    assert payload["model"]["vocab"] == {"a": 0, "b": 1, "c": 2, "ab": 3}
+    assert result["payload"]["model"]["vocab"] == {
+        "a": 0,
+        "b": 1,
+        "c": 2,
+        "ab": 3,
+        "abc": 4,
+    }
+    assert result["payload"]["model"]["merges"][:2] == [
+        ["a", "b"],
+        ["ab", "c"],
+    ]
+    assert result["promoted_existing_merge_count"] == 1
+    assert result["initialization_plan"] == [
+        {
+            "token": "abc",
+            "model_token": "abc",
+            "new_id": 4,
+            "old_subtoken_ids": [3, 2],
+            "old_subtoken_count": 2,
+            "kind": "selected_bpe_token",
+            "selected_surface_hashes": ["missing"],
+        }
+    ]
+    assert {row["token_hash"]: row["token_id"] for row in result["selected"]} == {
+        "existing": 3,
+        "missing": 4,
+    }
+
+
+def test_extend_bpe_model_payload_adds_intermediate_rows_contiguously() -> None:
+    result = extend_bpe_model_payload(
+        {
+            "model": {
+                "type": "BPE",
+                "vocab": {"a": 0, "b": 1, "c": 2},
+                "merges": [],
+            }
+        },
+        [
+            {
+                "token": "abc",
+                "token_hash": "candidate",
+                "origin": "missing",
+                "primitive_tokens": ["a", "b", "c"],
+                "primitive_ids": [0, 1, 2],
+                "old_subtoken_ids": [0, 1, 2],
+                "expected_id": None,
+            }
+        ],
+        first_new_id=10,
+    )
+
+    assert [row["new_id"] for row in result["initialization_plan"]] == [10, 11]
+    assert [row["kind"] for row in result["initialization_plan"]] == [
+        "bpe_intermediate",
+        "selected_bpe_token",
+    ]
+    assert result["payload"]["model"]["vocab"]["ab"] == 10
+    assert result["payload"]["model"]["vocab"]["abc"] == 11
 
 
 def test_trainable_scope_allows_only_token_delta_and_dora() -> None:

@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "status": "PASSED_BEFORE_GPU_SUBMISSION",
+  "method": "Preserve each model's base pre-tokenizer and token IDs, add or promote deterministic BPE merge paths for supported selected surfaces, and never register a selected surface as an AddedToken.",
+  "inputs": {
+    "selected_pairs_sha256": "b5a71ee02dc81086cfeb1d25545003f693860bba3329d5f11c1bfa85539f25d6",
+    "semantic_pairs": 500,
+    "canonical_surfaces": 871,
+    "stage1_rows_per_model": 302774
+  },
+  "gemma4": {
+    "model_revision": "842da3794eaa0b77d5f08bae87a17459d91ff475",
+    "tier_sha256": "06265f170e04f2b9fb937eb8c7f761b69cdfedeb70699e8fbb08d31deefe8473",
+    "sft_sha256": "19556d2ea02c331999119c9b6f4b8a246a0f75015e7e9b414d47257ab463a2e6",
+    "supported_surfaces": 871,
+    "unsupported_pre_tokenizer_surfaces": 0,
+    "selected_token_ids": 871,
+    "observed_selected_token_ids": 871,
+    "new_vocabulary_rows_including_intermediates": 1506,
+    "required_merge_rules": 3490,
+    "promoted_existing_merge_rules": 1940,
+    "space_context_variant_surfaces": 197,
+    "vocabulary_rows_before": 262144,
+    "vocabulary_rows_after": 263650,
+    "maximum_stage1_sequence_tokens": 987,
+    "preflight_artifact_sha256": "904182bcfdf0c2b9679458705baa3f265bb7f15d25cac13d1e7ce763d56c2ed8"
+  },
+  "qwen4": {
+    "model_revision": "c93e56b88723044caa5fb44d752795e41f7a0cc8",
+    "tier_sha256": "16462f2360c5afad3c201d1ff62674333f594ffc4307199bdf40418f4bb2a248",
+    "sft_sha256": "201c552fce85d83cecf816285db3f3869a89a133ae0c5d040c37bb95a5be6b8c",
+    "supported_surfaces": 670,
+    "unsupported_pre_tokenizer_surfaces": 201,
+    "unsupported_reason": "The unchanged Qwen pre-tokenizer isolates these multi-segment surfaces before BPE, so BPE merges cannot cross them without globally replacing the base pre-tokenizer.",
+    "selected_token_ids": 670,
+    "observed_selected_token_ids": 670,
+    "new_vocabulary_rows_including_intermediates": 891,
+    "required_merge_rules": 2669,
+    "promoted_existing_merge_rules": 1554,
+    "space_context_variant_surfaces": 294,
+    "materialized_existing_special_or_reserved_rows": 276,
+    "vocabulary_rows_before": 248320,
+    "vocabulary_rows_after": 249211,
+    "maximum_stage1_sequence_tokens": 973,
+    "pair_surface_support": {
+      "both_surfaces": 348,
+      "one_surface": 80,
+      "no_single_segment_surface": 72
+    },
+    "preflight_artifact_sha256": "46ad34556e0f812402145133ed5a17a68acf57552bb57e315a23281f3cfe56b4"
+  },
+  "verification": {
+    "full_stage1_sentence_tokenization": true,
+    "standalone_and_context_round_trip": true,
+    "save_reload_round_trip": true,
+    "base_token_ids_preserved": true,
+    "selected_added_token_entries": 0,
+    "added_token_inventory_unchanged": true,
+    "maximum_length": 2048
+  },
+  "artifact_boundary": "Raw terms, SFT text, expanded tokenizer files, and learned weights remain ignored. Only aggregate counts and hashes are committed."
+}

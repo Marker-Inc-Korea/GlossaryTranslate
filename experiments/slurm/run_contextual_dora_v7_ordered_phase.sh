@@ -25,7 +25,8 @@ esac
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
 MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
-PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v12.json"
+PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v13.json"
+BPE_PREFLIGHT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json"
 INPUT_RESULT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_exact_input_result_v7.json"
 FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"
 SOURCE_ROOT="$PROJECT_DIR/results/contextual-dora-failure-mined-v6"
@@ -55,7 +56,7 @@ if ! git -C "$PROJECT_DIR" diff --quiet || ! git -C "$PROJECT_DIR" diff --cached
   echo "Tracked Git changes must be committed before training" >&2
   exit 2
 fi
-for path in "$MODEL_CONFIG" "$PLAN" "$INPUT_RESULT" "$FIXED_TEST_CONFIG" \
+for path in "$MODEL_CONFIG" "$PLAN" "$BPE_PREFLIGHT" "$INPUT_RESULT" "$FIXED_TEST_CONFIG" \
   "$SELECTION" "$TIER" "$SFT" "$SFT_MANIFEST" "$TOKENIZATION_PREFLIGHT" \
   "$VALIDATION_CONFIG" "$HELDOUT_CONFIG" "$DATA_MANIFEST" "$DATA_PREFLIGHT"; do
   test -s "$path" || { echo "Missing declared v7 training input: $path" >&2; exit 2; }
@@ -120,7 +121,7 @@ else
   training_phase_args+=(--resume-stage1-output "$STAGE1_OUTPUT")
 fi
 
-echo "ORDERED_V7_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE TOKENS=$TIER_SIZE"
+echo "ORDERED_BPE_V13_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
 "$PYTHON" experiments/contextual_dora/train.py \
   --model-config "$MODEL_CONFIG" \
   --model-key "$MODEL_KEY" \
@@ -186,4 +187,4 @@ for suite in validation heldout fixed-test; do
     --output "$evaluation_dir/summary.json"
 done
 
-echo "ORDERED_V7_COMPLETE CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE TOKENS=$TIER_SIZE"
+echo "ORDERED_BPE_V13_COMPLETE CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"

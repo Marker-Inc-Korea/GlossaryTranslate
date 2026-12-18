@@ -408,23 +408,27 @@ sbatch --export=ALL,PROJECT_DIR="$PWD",CACHE_ROOT="$CACHE_ROOT" \
 
 The earlier fast Gemma prefix run is preserved as a superseded pilot. To run the
 complete 302,774-row first stage and 128,106-row remaining-data stage for both models
-in the required Qwen4/Gemma/Qwen4/Gemma order, submit the committed dependency chain:
+in the required Gemma4/Qwen4/Gemma4/Qwen4 order, submit the committed dependency chain:
 
 ```bash
 PROJECT_DIR="$PWD" CACHE_ROOT="$CACHE_ROOT" \
   bash experiments/slurm/submit_contextual_dora_v7_ordered.sh
 ```
 
-Each stage is one epoch. Stage 1 jointly trains embedding deltas for all 871 selected
-canonical surfaces—625 new plus 246 existing rows for Qwen4 and 602 new plus 269
-existing rows for Gemma4—with q/k/v/o DoRA. Gradient norms are aggregated through
-host memory, non-finite gradients and optimizer state block an update, and resumable
-checkpoints are written every 100 optimizer steps. Stage 2 resumes the same model's
-stage-1 adapter, freezes the embedding deltas, and trains DoRA on the previously
-unused remaining rows. Every phase is followed by paired evaluation before the next
-dependent job can start. GPU execution remains Slurm-only. See
-`failure_mined_ordered_training_plan_v10.json` for the current immutable order and
-settings; prior plans and failed attempts remain preserved.
+Each stage is one epoch. Stage 1 uses the base BPE model rather than selected-term
+AddedToken matching. It promotes or adds deterministic merge paths while preserving
+the normalizer, pre-tokenizer, existing token IDs, and unrelated merge order. Gemma
+trains 871 selected BPE token deltas; Qwen trains 670 because its unchanged
+pre-tokenizer splits 201 multi-segment surfaces before BPE. All 500 semantic pairs
+remain in the same contextual SFT, so those Qwen phrases still train DoRA. Gradient
+norms are aggregated through host memory, non-finite gradients and optimizer state
+block an update, and resumable checkpoints are written every 100 optimizer steps.
+Stage 2 resumes the same model's stage-1 adapter, freezes the embedding deltas, and
+trains DoRA on the previously unused remaining rows. Every phase is followed by
+paired evaluation before the next dependent job can start. GPU execution remains
+Slurm-only. See `failure_mined_ordered_training_plan_v13.json` and
+`failure_mined_bpe_merge_preflight_v13.json`; prior plans and failed attempts remain
+preserved.
 
 ## Scaled public-data successor
 

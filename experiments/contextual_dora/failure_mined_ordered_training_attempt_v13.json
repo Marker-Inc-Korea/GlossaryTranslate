@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "status": "CANCELLED_BEFORE_OPTIMIZER_STEP_BY_METHOD_CHANGE",
+  "chain_id": "ordered-full-7aaefb6-gemma-first",
+  "git_commit": "7aaefb67cd6f1ba28bbc0b3571f0643993fc07fc",
+  "jobs": {
+    "gemma4_stage1": {
+      "slurm_job_id": "16816",
+      "state": "CANCELLED",
+      "elapsed": "00:29:47",
+      "last_phase": "pre-training validation loss after model loading and full stage-1 tokenization"
+    },
+    "qwen4_stage1": {
+      "slurm_job_id": "16817",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "16818",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "16819",
+      "state": "CANCELLED_BEFORE_START"
+    }
+  },
+  "evidence": {
+    "gpu_preflight_passed": true,
+    "model_loaded": true,
+    "stage1_rows_tokenized": 302774,
+    "optimizer_updates": 0,
+    "checkpoint_written": false
+  },
+  "reason": "The user rejected selected-term AddedToken priority matching and requested that selected surfaces be composed by BPE merge rules instead. Continuing the run would have measured a method the user did not want.",
+  "replacement": "experiments/contextual_dora/failure_mined_ordered_training_plan_v13.json",
+  "preservation": "The cancelled ignored output and Slurm log remain unchanged; no adapter or optimizer state is reused."
+}

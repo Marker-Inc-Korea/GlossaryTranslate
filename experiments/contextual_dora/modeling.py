@@ -349,6 +349,398 @@ def register_existing_tokens(
     }
 
 
+def extend_bpe_model_payload(
+    payload: Mapping[str, Any],
+    candidates: Iterable[Mapping[str, Any]],
+    *,
+    first_new_id: int,
+) -> dict[str, Any]:
+    """Prepend deterministic BPE merge paths without using ``AddedToken``.
+
+    ``candidates`` must contain the primitive BPE symbols and their base IDs.  The
+    helper is deliberately independent from the optional ``tokenizers`` package so
+    its ID preservation and merge ordering can be covered by the local unit suite.
+    """
+    updated = json.loads(json.dumps(dict(payload), ensure_ascii=False))
+    model = updated.get("model") or {}
+    if model.get("type") != "BPE":
+        raise ValueError("BPE merge expansion requires a BPE tokenizer model")
+    vocabulary = model.get("vocab")
+    merges = model.get("merges")
+    if not isinstance(vocabulary, dict) or not isinstance(merges, list):
+        raise ValueError("BPE tokenizer JSON is missing vocab or merges")
+
+    old_merges = [tuple(str(part) for part in row) for row in merges]
+    old_merge_set = set(old_merges)
+    if any(len(row) != 2 for row in old_merges):
+        raise ValueError("BPE merge entries must contain exactly two symbols")
+    required_merges: list[tuple[str, str]] = []
+    required_seen: set[tuple[str, str]] = set()
+    new_rows: dict[str, dict[str, Any]] = {}
+    selected: list[dict[str, Any]] = []
+    next_id = max(
+        int(first_new_id),
+        max((int(value) for value in vocabulary.values()), default=-1) + 1,
+    )
+
+    ordered_candidates = sorted(
+        (dict(row) for row in candidates),
+        key=lambda row: (str(row["token_hash"]), str(row["origin"])),
+    )
+    states: list[list[tuple[str, tuple[int, ...]]]] = []
+    for candidate in ordered_candidates:
+        pieces = [str(value) for value in candidate["primitive_tokens"]]
+        piece_ids = [int(value) for value in candidate["primitive_ids"]]
+        if not pieces or len(pieces) != len(piece_ids):
+            raise ValueError("BPE candidate needs aligned primitive tokens and IDs")
+        if any(piece not in vocabulary for piece in pieces):
+            raise ValueError("BPE candidate references a primitive outside the vocabulary")
+        if any(
+            int(vocabulary[piece]) != piece_id
+            for piece, piece_id in zip(pieces, piece_ids, strict=True)
+        ):
+            raise ValueError("BPE primitive token ID changed before extension")
+        states.append(
+            [
+                (piece, (piece_id,))
+                for piece, piece_id in zip(pieces, piece_ids, strict=True)
+            ]
+        )
+
+    old_merge_rank = {pair: rank for rank, pair in enumerate(old_merges)}
+    while any(len(state) > 1 for state in states):
+        pair_counts: Counter[tuple[str, str]] = Counter()
+        for state in states:
+            pair_counts.update(
+                (state[index][0], state[index + 1][0])
+                for index in range(len(state) - 1)
+            )
+        if not pair_counts:
+            raise ValueError("BPE candidate states could not be merged to one token")
+        pair = min(
+            pair_counts,
+            key=lambda value: (
+                -pair_counts[value],
+                old_merge_rank.get(value, len(old_merges)),
+                value,
+            ),
+        )
+        merged_token = pair[0] + pair[1]
+        merged_leaf_ids: tuple[int, ...] | None = None
+        next_states = []
+        for state in states:
+            merged_state = []
+            index = 0
+            while index < len(state):
+                if (
+                    index + 1 < len(state)
+                    and (state[index][0], state[index + 1][0]) == pair
+                ):
+                    leaf_ids = state[index][1] + state[index + 1][1]
+                    merged_leaf_ids = merged_leaf_ids or leaf_ids
+                    merged_state.append((merged_token, leaf_ids))
+                    index += 2
+                else:
+                    merged_state.append(state[index])
+                    index += 1
+            next_states.append(merged_state)
+        states = next_states
+        if merged_token not in vocabulary:
+            if merged_leaf_ids is None:
+                raise AssertionError("chosen BPE pair did not occur in candidate states")
+            vocabulary[merged_token] = next_id
+            new_rows[merged_token] = {
+                "token": merged_token,
+                "model_token": merged_token,
+                "new_id": next_id,
+                "old_subtoken_ids": list(merged_leaf_ids),
+                "old_subtoken_count": len(merged_leaf_ids),
+                "kind": "bpe_intermediate",
+                "selected_surface_hashes": [],
+            }
+            next_id += 1
+        if pair not in required_seen:
+            required_merges.append(pair)
+            required_seen.add(pair)
+
+    for candidate, state in zip(ordered_candidates, states, strict=True):
+        if len(state) != 1:
+            raise AssertionError("BPE extension left a selected surface fragmented")
+        final_token = state[0][0]
+        final_id = int(vocabulary[final_token])
+        expected_id = candidate.get("expected_id")
+        if expected_id is not None and final_id != int(expected_id):
+            raise ValueError(
+                f"BPE extension changed existing token ID {int(expected_id)}"
+            )
+        if final_token in new_rows:
+            final_row = new_rows[final_token]
+            final_row["old_subtoken_ids"] = [
+                int(value) for value in candidate["old_subtoken_ids"]
+            ]
+            final_row["old_subtoken_count"] = len(final_row["old_subtoken_ids"])
+            final_row["kind"] = "selected_bpe_token"
+            hashes = final_row["selected_surface_hashes"]
+            if str(candidate["token_hash"]) not in hashes:
+                hashes.append(str(candidate["token_hash"]))
+        selected.append(
+            {
+                "token": str(candidate["token"]),
+                "token_hash": str(candidate["token_hash"]),
+                "origin": str(candidate["origin"]),
+                "model_token": final_token,
+                "token_id": final_id,
+                "new_vocabulary_row": final_token in new_rows,
+            }
+        )
+
+    required_set = set(required_merges)
+    model["merges"] = [list(row) for row in required_merges] + [
+        list(row) for row in old_merges if row not in required_set
+    ]
+    initialization_plan = sorted(
+        new_rows.values(), key=lambda row: int(row["new_id"])
+    )
+    expected_new_ids = list(range(int(first_new_id), next_id))
+    actual_new_ids = [int(row["new_id"]) for row in initialization_plan]
+    if actual_new_ids != expected_new_ids:
+        raise ValueError("new BPE vocabulary IDs are not contiguous")
+    return {
+        "payload": updated,
+        "initialization_plan": initialization_plan,
+        "selected": selected,
+        "required_merge_count": len(required_merges),
+        "promoted_existing_merge_count": sum(
+            merge in old_merge_set for merge in required_merges
+        ),
+        "new_vocabulary_rows": len(initialization_plan),
+    }
+
+
+def expand_bpe_tokenizer(
+    tokenizer: Any,
+    tier_path: Path,
+    existing: Iterable[Mapping[str, Any]],
+    tokenizers: Any,
+    *,
+    base_vocab_size: int | None = None,
+) -> dict[str, Any]:
+    """Extend a fast BPE tokenizer through merge paths, never AddedToken matching."""
+    tier_rows = list(read_jsonl(tier_path))
+    if not tier_rows:
+        raise ValueError("tokenizer expansion tier must not be empty")
+    tier_tokens = [str(row["token"]) for row in tier_rows]
+    if len(tier_tokens) != len(set(tier_tokens)):
+        raise ValueError("tokenizer expansion tier contains duplicate tokens")
+    existing_rows = [dict(row) for row in existing]
+    existing_tokens = [str(row["token"]) for row in existing_rows]
+    if set(existing_tokens) & set(tier_tokens):
+        raise ValueError("existing and missing BPE token inventories overlap")
+    if base_vocab_size is not None:
+        _fill_reserved_token_ids(
+            tokenizer,
+            target_size=base_vocab_size,
+            tokenizers=tokenizers,
+        )
+
+    before_effective = tokenizer_effective_vocab_size(tokenizer)
+    added_vocab_before = dict(tokenizer.get_added_vocab())
+    backend = tokenizer.backend_tokenizer
+    payload = json.loads(backend.to_str())
+    model_payload = payload.get("model") or {}
+    if model_payload.get("type") != "BPE":
+        raise ValueError("tokenizer backend is not BPE")
+    materialized_added_tokens = 0
+    model_vocabulary = model_payload.get("vocab") or {}
+    for content, token_id in added_vocab_before.items():
+        if content in model_vocabulary:
+            if int(model_vocabulary[content]) != int(token_id):
+                raise ValueError("AddedToken ID conflicts with the BPE vocabulary")
+            continue
+        if int(token_id) >= before_effective:
+            raise ValueError("AddedToken ID falls outside the preserved base rows")
+        model_vocabulary[content] = int(token_id)
+        materialized_added_tokens += 1
+    primitive_payload = json.loads(json.dumps(payload, ensure_ascii=False))
+    primitive_payload["model"]["merges"] = []
+    primitive_payload["model"]["ignore_merges"] = False
+    primitive_backend = tokenizers.Tokenizer.from_str(
+        json.dumps(primitive_payload, ensure_ascii=False)
+    )
+    base_vocabulary = {
+        str(key): int(value) for key, value in model_payload["vocab"].items()
+    }
+
+    candidate_inputs = [
+        {
+            "token": str(row["token"]),
+            "origin": "existing",
+            "expected_id": int(row["token_id"]),
+            "old_subtoken_ids": [int(row["token_id"])],
+        }
+        for row in existing_rows
+    ] + [
+        {
+            "token": str(row["token"]),
+            "origin": "missing",
+            "expected_id": None,
+            "old_subtoken_ids": [int(value) for value in row["old_subtoken_ids"]],
+        }
+        for row in tier_rows
+    ]
+    candidates = []
+    unsupported = []
+    for candidate in candidate_inputs:
+        surface = str(candidate["token"])
+        normalized = (
+            backend.normalizer.normalize_str(surface)
+            if backend.normalizer is not None
+            else surface
+        )
+        pretokenized = (
+            backend.pre_tokenizer.pre_tokenize_str(normalized)
+            if backend.pre_tokenizer is not None
+            else [(normalized, (0, len(surface)))]
+        )
+        token_hash = hash_token(surface)
+        if len(pretokenized) != 1:
+            unsupported.append(
+                {
+                    "token": surface,
+                    "token_hash": token_hash,
+                    "origin": candidate["origin"],
+                    "reason": "crosses_pre_tokenizer_segments",
+                    "pre_tokenizer_segments": len(pretokenized),
+                }
+            )
+            continue
+        primitive = primitive_backend.encode(surface, add_special_tokens=False)
+        primitive_tokens = [str(value) for value in primitive.tokens]
+        primitive_ids = [int(value) for value in primitive.ids]
+        if not primitive_tokens or any(value not in base_vocabulary for value in primitive_tokens):
+            unsupported.append(
+                {
+                    "token": surface,
+                    "token_hash": token_hash,
+                    "origin": candidate["origin"],
+                    "reason": "missing_primitive_bpe_symbol",
+                    "pre_tokenizer_segments": 1,
+                }
+            )
+            continue
+        model_token = "".join(primitive_tokens)
+        if model_token != str(pretokenized[0][0]):
+            unsupported.append(
+                {
+                    "token": surface,
+                    "token_hash": token_hash,
+                    "origin": candidate["origin"],
+                    "reason": "primitive_symbol_concatenation_mismatch",
+                    "pre_tokenizer_segments": 1,
+                }
+            )
+            continue
+        expected_id = candidate["expected_id"]
+        if expected_id is not None:
+            expected_model_token = str(tokenizer.convert_ids_to_tokens(expected_id))
+            if expected_model_token != model_token:
+                unsupported.append(
+                    {
+                        "token": surface,
+                        "token_hash": token_hash,
+                        "origin": candidate["origin"],
+                        "reason": "existing_model_token_mismatch",
+                        "pre_tokenizer_segments": 1,
+                    }
+                )
+                continue
+        candidates.append(
+            {
+                **candidate,
+                "token_hash": token_hash,
+                "primitive_tokens": primitive_tokens,
+                "primitive_ids": primitive_ids,
+            }
+        )
+
+    extension = extend_bpe_model_payload(
+        payload,
+        candidates,
+        first_new_id=before_effective,
+    )
+    tokenizer._tokenizer = tokenizers.Tokenizer.from_str(
+        json.dumps(extension["payload"], ensure_ascii=False)
+    )
+    if tokenizer.get_added_vocab() != added_vocab_before:
+        raise ValueError("BPE merge expansion changed the AddedToken inventory")
+    context_variant_count = 0
+    for row in extension["selected"]:
+        expected = int(row["token_id"])
+        encoded = [
+            int(value)
+            for value in tokenizer.encode(str(row["token"]), add_special_tokens=False)
+        ]
+        if encoded != [expected]:
+            raise ValueError(
+                f"BPE standalone round-trip failed for candidate hash {row['token_hash']}"
+            )
+        context_text = f"Prefix {row['token']} suffix."
+        start = len("Prefix ")
+        end = start + len(str(row["token"]))
+        context_encoding = tokenizer(
+            context_text,
+            add_special_tokens=False,
+            return_offsets_mapping=True,
+        )
+        context_ids = [int(value) for value in context_encoding["input_ids"]]
+        offsets = [(int(left), int(right)) for left, right in context_encoding["offset_mapping"]]
+        overlaps = [
+            index
+            for index, (left, right) in enumerate(offsets)
+            if right > start and left < end
+        ]
+        context_token_id = expected
+        if expected not in context_ids:
+            if len(overlaps) == 1:
+                overlap = overlaps[0]
+                left, right = offsets[overlap]
+                left_prefix = context_text[left:start]
+                if right == end and (left >= start or left_prefix.isspace()):
+                    context_token_id = context_ids[overlap]
+                    context_variant_count += 1
+        row["standalone_token_id"] = expected
+        row["token_id"] = context_token_id
+        row["context_verification"] = (
+            "space" if context_token_id in context_ids else "punctuation"
+        )
+        row["context_model_token"] = str(
+            tokenizer.convert_ids_to_tokens(context_token_id)
+        )
+        sentence_ids = tokenizer.encode(
+            f"Prefix ({row['token']}), suffix.", add_special_tokens=False
+        )
+        if expected not in sentence_ids:
+            raise ValueError(
+                f"BPE sentence round-trip failed for candidate hash {row['token_hash']}"
+            )
+    after_effective = tokenizer_effective_vocab_size(tokenizer)
+    if after_effective != before_effective + int(extension["new_vocabulary_rows"]):
+        raise ValueError("BPE effective vocabulary size does not match the extension plan")
+    return {
+        **{key: value for key, value in extension.items() if key != "payload"},
+        "unsupported": unsupported,
+        "requested_existing_surfaces": len(existing_rows),
+        "requested_missing_surfaces": len(tier_rows),
+        "supported_surfaces": len(extension["selected"]),
+        "unsupported_surfaces": len(unsupported),
+        "vocabulary_rows_before": before_effective,
+        "vocabulary_rows_after": after_effective,
+        "materialized_added_token_rows": materialized_added_tokens,
+        "space_context_variant_surfaces": context_variant_count,
+        "added_token_inventory_unchanged": True,
+    }
+
+
 def tokenizer_effective_vocab_size(tokenizer: Any) -> int:
     """Include added-token IDs even when a custom tokenizer keeps ``len`` fixed."""
     token_ids = [int(value) for value in tokenizer.get_vocab().values()]
@@ -613,6 +1005,7 @@ def verify_tokenizer_reload(
     output: Path,
     *,
     existing: Iterable[Mapping[str, Any]] = (),
+    selected: Iterable[Mapping[str, Any]] = (),
 ) -> None:
     from transformers import AutoTokenizer
 
@@ -623,10 +1016,26 @@ def verify_tokenizer_reload(
         trust_remote_code=True,
     )
     for row in plan:
-        token = str(row["token"])
+        token = str(row.get("model_token") or row["token"])
         expected = int(row["new_id"])
-        if reloaded.encode(token, add_special_tokens=False) != [expected]:
-            raise ValueError(f"saved tokenizer round-trip failed for token ID {expected}")
+        if int(reloaded.convert_tokens_to_ids(token)) != expected:
+            raise ValueError(f"saved tokenizer vocabulary failed for token ID {expected}")
+    for row in selected:
+        token = str(row["token"])
+        expected = int(row["token_id"])
+        standalone = int(row.get("standalone_token_id", expected))
+        if reloaded.encode(token, add_special_tokens=False) != [standalone]:
+            raise ValueError(f"saved BPE round-trip failed for token ID {expected}")
+        if row.get("context_verification") == "space":
+            context_ids = reloaded.encode(
+                f"Prefix {token} suffix.", add_special_tokens=False
+            )
+        else:
+            context_ids = reloaded.encode(
+                f"Prefix ({token}), suffix.", add_special_tokens=False
+            )
+        if expected not in context_ids:
+            raise ValueError(f"saved BPE context match failed for token ID {expected}")
     reloaded_added_vocab = reloaded.get_added_vocab()
     for row in existing:
         token = str(row["token"])

@@ -273,6 +273,18 @@ IDs, while Qwen registers 113 and observes its other 133 existing IDs naturally.
 See `failure_mined_ordered_training_attempt_v12.json` and
 `failure_mined_ordered_training_plan_v12.json`.
 
+The user then rejected that AddedToken priority-matching remedy before its optimizer
+started. The replacement keeps each model's base pre-tokenizer and token IDs and
+composes supported selected surfaces through deterministic BPE merge paths. Gemma can
+represent all 871 canonical surfaces this way. Qwen can represent 670; its unchanged
+pre-tokenizer separates the other 201 multi-segment surfaces before BPE, so those
+surfaces remain in the same 500-pair contextual SFT and are learned through DoRA
+without a tokenizer exception. Full CPU tokenization of all 302,774 stage-1 rows
+observes every declared trainable BPE token ID for both models, and save/reload leaves
+the AddedToken inventory unchanged. The aggregate evidence and replacement declaration
+are `failure_mined_bpe_merge_preflight_v13.json` and
+`failure_mined_ordered_training_plan_v13.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
@@ -315,7 +327,7 @@ See `failure_mined_ordered_training_attempt_v12.json` and
    question and preserve the paired evaluation protocol.
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
-6. Complete the declared ordered v7 full run and preserve phase-level predictions:
+6. Complete the declared BPE-merge ordered run and preserve phase-level predictions:
    Gemma4 stage 1, Qwen4 stage 1, Gemma4 remaining data, then Qwen4 remaining data.
 
 ## Starting a new OMX session

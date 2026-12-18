@@ -989,3 +989,44 @@ reachable without creating a duplicate embedding or changing the selected terms.
 declaration and aggregate failure record are
 `experiments/contextual_dora/failure_mined_ordered_training_plan_v12.json` and
 `experiments/contextual_dora/failure_mined_ordered_training_attempt_v12.json`.
+
+## 35. Compose selected surfaces with BPE merges instead of AddedToken priority matching
+
+**Date:** 2026-12-18
+
+**Decision:** Supersede Decision 34's execution method before it performs an optimizer
+update. Do not register selected existing or missing surfaces as AddedToken entries.
+Keep each pinned model's normalizer, pre-tokenizer, token IDs, and unrelated BPE merge
+order. Starting from primitive BPE symbols, construct deterministic merge paths for
+every selected surface that remains inside one base pre-tokenizer segment. Promote
+required existing merges and add missing final and intermediate symbols after the
+preserved model rows. The unmodified base evaluation continues to use the original
+tokenizer.
+
+**Initialization and training:** Initialize a selected final symbol from the same
+mean of its original base subtokens used by the prior method. Initialize a required
+intermediate symbol from its primitive base symbols. Train only the naturally emitted
+selected final or boundary-bearing token ID plus q/k/v/o DoRA in stage 1; keep other
+mean-initialized intermediates frozen. Stage 2 still freezes every token delta and
+continues DoRA alone. The BPE extension and mean initialization are rebuilt
+deterministically for expanded-init evaluation and before loading a trained adapter.
+
+**Qwen pre-tokenizer boundary:** Do not globally replace Qwen's base pre-tokenizer to
+force a multiword phrase into one BPE token. It isolates 201 of the 871 canonical
+surfaces into multiple segments before BPE. All 500 semantic pairs and their identical
+SFT rows remain in training, but only 670 Qwen surfaces receive a trainable BPE token
+row; the other surfaces are learned through contextual DoRA. Gemma's base
+pre-tokenizer permits BPE composition for all 871 surfaces. This is a model-tokenizer
+constraint, not a relaxed semantic-pair selection.
+
+**Evidence:** Full CPU tokenization of all 302,774 stage-1 rows observes all 871 Gemma
+and all 670 Qwen trainable BPE token IDs. Gemma adds 1,506 final/intermediate rows and
+3,490 required merge rules; Qwen adds 891 rows and 2,669 rules. Standalone, sentence,
+save, and reload checks pass without changing the AddedToken inventory. Aggregate
+hashes and counts are in
+`experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json`. The cancelled
+AddedToken run and replacement declaration are
+`failure_mined_ordered_training_attempt_v13.json` and
+`failure_mined_ordered_training_plan_v13.json`. GPU work remains Slurm-only and prior
+inputs, cancelled outputs, raw terms, adapters, and `.omx/` state remain preserved and
+uncommitted.
