@@ -303,6 +303,52 @@ def _added_token(tokenizers: Any, token: str) -> Any:
     )
 
 
+def register_existing_tokens(
+    tokenizer: Any,
+    existing: Iterable[Mapping[str, Any]],
+    tokenizers: Any,
+) -> dict[str, int]:
+    """Make selected existing rows atomic in context without adding model rows."""
+    rows = [dict(row) for row in existing]
+    vocabulary = tokenizer.get_vocab()
+    registerable = [
+        row
+        for row in rows
+        if vocabulary.get(str(row["token"])) == int(row["token_id"])
+    ]
+    before = tokenizer_effective_vocab_size(tokenizer)
+    requested = [_added_token(tokenizers, str(row["token"])) for row in registerable]
+    newly_registered = int(tokenizer.add_tokens(requested)) if requested else 0
+    after = tokenizer_effective_vocab_size(tokenizer)
+    if after != before:
+        raise ValueError("registering existing tokens changed the vocabulary size")
+    added_vocab = tokenizer.get_added_vocab()
+    for row in registerable:
+        token = str(row["token"])
+        expected_id = int(row["token_id"])
+        actual_id = int(tokenizer.convert_tokens_to_ids(token))
+        encoded = [
+            int(value)
+            for value in tokenizer.encode(token, add_special_tokens=False)
+        ]
+        if actual_id != expected_id or encoded != [expected_id]:
+            raise ValueError(
+                f"existing token registration changed token ID {expected_id}"
+            )
+        if int(added_vocab.get(token, -1)) != expected_id:
+            raise ValueError(
+                f"existing token ID {expected_id} was not registered atomically"
+            )
+    return {
+        "selected_existing_tokens": len(rows),
+        "atomically_registered_tokens": len(registerable),
+        "unchanged_base_tokenization_tokens": len(rows) - len(registerable),
+        "newly_registered_tokens": newly_registered,
+        "vocabulary_rows_before": before,
+        "vocabulary_rows_after": after,
+    }
+
+
 def tokenizer_effective_vocab_size(tokenizer: Any) -> int:
     """Include added-token IDs even when a custom tokenizer keeps ``len`` fixed."""
     token_ids = [int(value) for value in tokenizer.get_vocab().values()]
@@ -561,7 +607,13 @@ def trainable_parameter_manifest(
     }
 
 
-def verify_tokenizer_reload(tokenizer: Any, plan: list[dict[str, Any]], output: Path) -> None:
+def verify_tokenizer_reload(
+    tokenizer: Any,
+    plan: list[dict[str, Any]],
+    output: Path,
+    *,
+    existing: Iterable[Mapping[str, Any]] = (),
+) -> None:
     from transformers import AutoTokenizer
 
     tokenizer.save_pretrained(output)
@@ -575,6 +627,18 @@ def verify_tokenizer_reload(tokenizer: Any, plan: list[dict[str, Any]], output: 
         expected = int(row["new_id"])
         if reloaded.encode(token, add_special_tokens=False) != [expected]:
             raise ValueError(f"saved tokenizer round-trip failed for token ID {expected}")
+    reloaded_added_vocab = reloaded.get_added_vocab()
+    for row in existing:
+        token = str(row["token"])
+        expected = int(row["token_id"])
+        if reloaded.encode(token, add_special_tokens=False) != [expected]:
+            raise ValueError(
+                f"saved existing-token registration failed for token ID {expected}"
+            )
+        if token in reloaded_added_vocab and int(reloaded_added_vocab[token]) != expected:
+            raise ValueError(
+                f"saved tokenizer changed existing token registration {expected}"
+            )
 
 
 def write_initialization_plan(path: Path, plan: Iterable[Mapping[str, Any]]) -> None:

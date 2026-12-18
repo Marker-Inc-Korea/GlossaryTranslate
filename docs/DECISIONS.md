@@ -963,3 +963,29 @@ and phase-level paired evaluations remain unchanged.
 `experiments/contextual_dora/failure_mined_ordered_training_plan_v11.json`. Submit all
 GPU work through Slurm and preserve every superseded pending or failed chain. Do not
 commit node names, private paths, raw data, learned artifacts, or `.omx/` state.
+
+## 34. Make selected existing token rows reachable in sentence context
+
+**Date:** 2026-12-18
+
+**Decision:** Before adding missing canonical tokens, atomically register each selected
+existing surface whose literal vocabulary entry already maps to the same non-special
+base-token ID. Preserve base tokenization for existing surfaces whose decoded text is
+exact but whose internal vocabulary key differs, and require those selected IDs to
+occur naturally in the complete tokenized input. Reject any ID or effective-vocabulary
+size change. Save and reload the tokenizer to verify both registered-existing and
+newly added mappings. Use identical behavior for expanded-init and trained evaluation;
+the unmodified base comparison keeps its original tokenizer.
+
+**Reason:** Gemma stage-1 job `16807` passed GPU preflight and tokenized all 302,774
+contextual rows, then stopped before validation or optimization because three of the
+871 selected IDs never occurred. Those surfaces encoded to one exact ID in isolation
+but to boundary-specific alternatives inside sentences. The prior v7 input check
+covered every newly added tier row, while existing rows became trainable only in the
+later v10 implementation. Atomic registration makes the intended existing row
+reachable without creating a duplicate embedding or changing the selected terms.
+
+**Execution:** Preserve job `16807` and its unstarted dependents. The replacement
+declaration and aggregate failure record are
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v12.json` and
+`experiments/contextual_dora/failure_mined_ordered_training_attempt_v12.json`.

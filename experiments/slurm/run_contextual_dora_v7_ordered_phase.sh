@@ -25,7 +25,7 @@ esac
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
 MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
-PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v11.json"
+PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v12.json"
 INPUT_RESULT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_exact_input_result_v7.json"
 FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"
 SOURCE_ROOT="$PROJECT_DIR/results/contextual-dora-failure-mined-v6"
@@ -174,6 +174,7 @@ for suite in validation heldout fixed-test; do
       --model-key "$MODEL_KEY" \
       --study-config "$study_config" \
       --tier "$TIER" \
+      --selected-pairs "$SELECTION" \
       "${training_args[@]}" \
       --output "$evaluation_dir" \
       --variant "$variant" \

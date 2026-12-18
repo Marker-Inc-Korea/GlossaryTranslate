@@ -150,6 +150,7 @@ for suite in validation heldout fixed-test; do
       --model-key "$MODEL_KEY" \
       --study-config "$study_config" \
       --tier "$TIER" \
+      --selected-pairs "$SELECTION" \
       "${training_args[@]}" \
       --output "$RUN_DIR/$suite-evaluation" \
       --variant "$variant" \

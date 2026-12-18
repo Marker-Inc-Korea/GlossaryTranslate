@@ -261,7 +261,17 @@ replacement declaration are `failure_mined_ordered_training_attempt_v9.json` and
 GPUs without starting, the resource-equivalent one-GPU Gemma path was restored; its
 earlier 10,000 plus 2,000 row run peaked at 65.42 GiB. The current v11 order is Gemma
 stage 1, Qwen stage 1, Gemma remaining data, then Qwen remaining data, with testing
-after every phase. See `failure_mined_ordered_training_plan_v11.json`.
+after every phase. Its first Gemma submission then stopped before optimization because
+three selected existing token IDs were never emitted in contextual tokenization even
+though their surfaces encoded to those IDs in isolation. The v12 replacement maps a
+selected existing literal atomically when that preserves its base ID without adding a
+vocabulary row; all other existing rows must occur naturally in the full tokenized
+input. It uses the same behavior for expanded-init and trained evaluation.
+The corrected CPU sentence-tokenization preflight observes all 871 selected IDs in
+all 302,774 stage-1 rows for both models: Gemma atomically registers all 269 existing
+IDs, while Qwen registers 113 and observes its other 133 existing IDs naturally.
+See `failure_mined_ordered_training_attempt_v12.json` and
+`failure_mined_ordered_training_plan_v12.json`.
 
 ## Public data and licenses
 

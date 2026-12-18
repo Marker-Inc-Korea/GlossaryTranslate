@@ -34,6 +34,7 @@ from experiments.contextual_dora.modeling import (
     initialize_mean_embeddings,
     load_model_and_tokenizer,
     load_model_spec,
+    register_existing_tokens,
     require_slurm_cuda,
     token_training_config,
     tokenizer_effective_vocab_size,
@@ -860,6 +861,11 @@ def main() -> int:
     existing_token_ids = sorted(
         {int(row["token_id"]) for row in token_inventory["existing"]}
     )
+    existing_registration = register_existing_tokens(
+        tokenizer,
+        token_inventory["existing"],
+        tokenizers,
+    )
     plan = expand_tokenizer(
         tokenizer,
         args.tier,
@@ -872,7 +878,12 @@ def main() -> int:
         model.resize_token_embeddings(required_rows, mean_resizing=False)
     initialization = initialize_mean_embeddings(model, plan, torch)
     verify_mean_embeddings(model, plan, torch)
-    verify_tokenizer_reload(tokenizer, plan, args.output / "tokenizer")
+    verify_tokenizer_reload(
+        tokenizer,
+        plan,
+        args.output / "tokenizer",
+        existing=token_inventory["existing"],
+    )
     write_initialization_plan(args.output / "embedding_init_plan.jsonl", plan)
 
     base_input_weight = model.get_input_embeddings().weight
@@ -1269,6 +1280,7 @@ def main() -> int:
         "expanded_vocab_size": expanded_vocab_size,
         "new_token_count": len(plan),
         "existing_selected_token_count": len(existing_token_ids),
+        "existing_token_registration": existing_registration,
         "selected_token_count": len(selected_token_ids),
         "added_token_policy": (
             "single_word=true only for strings bounded by ASCII alphanumerics; "

@@ -98,6 +98,7 @@ from experiments.contextual_dora.modeling import (
     install_cuda_peer_staging,
     load_model_and_tokenizer,
     load_model_spec,
+    register_existing_tokens,
     token_training_config,
     tokenizer_effective_vocab_size,
     trainable_parameter_manifest,
@@ -2773,6 +2774,53 @@ def test_selected_inventory_includes_existing_and_missing_surfaces(tmp_path: Pat
     assert inventory["canonical_surfaces"] == 2
     assert inventory["existing"] == [{"token": "known", "token_id": 7}]
     assert inventory["missing_tokens"] == ["new"]
+
+
+def test_register_existing_tokens_preserves_rows_and_makes_atomic() -> None:
+    class Tokenizers:
+        @staticmethod
+        def AddedToken(token, **_kwargs):
+            return token
+
+    class Tokenizer:
+        def __init__(self):
+            self.vocab = {"known": 7, "other": 9}
+            self.added = {}
+
+        def get_vocab(self):
+            return self.vocab
+
+        def get_added_vocab(self):
+            return self.added
+
+        def add_tokens(self, tokens):
+            for token in tokens:
+                self.added[str(token)] = self.vocab[str(token)]
+            return len(tokens)
+
+        def convert_tokens_to_ids(self, token):
+            return self.vocab[token]
+
+        def encode(self, token, add_special_tokens=False):
+            assert add_special_tokens is False
+            return [self.vocab[token]]
+
+    tokenizer = Tokenizer()
+    result = register_existing_tokens(
+        tokenizer,
+        [{"token": "known", "token_id": 7}],
+        Tokenizers(),
+    )
+
+    assert result == {
+        "selected_existing_tokens": 1,
+        "atomically_registered_tokens": 1,
+        "unchanged_base_tokenization_tokens": 0,
+        "newly_registered_tokens": 1,
+        "vocabulary_rows_before": 10,
+        "vocabulary_rows_after": 10,
+    }
+    assert tokenizer.get_added_vocab() == {"known": 7}
 
 
 def test_trainable_scope_allows_only_token_delta_and_dora() -> None:

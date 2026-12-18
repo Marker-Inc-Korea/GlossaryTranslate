@@ -15,6 +15,7 @@ from experiments.contextual_dora.modeling import (
     initialize_mean_embeddings,
     load_model_and_tokenizer,
     load_model_spec,
+    register_existing_tokens,
     require_slurm_cuda,
     tokenizer_effective_vocab_size,
     verify_mean_embeddings,
@@ -23,6 +24,7 @@ from experiments.contextual_dora.predict_base_failures import (
     encoded_chat_batch,
     eos_token_ids,
 )
+from experiments.contextual_dora.train import selected_token_inventory
 from experiments.tokenizer_embedding.common import load_studies, slugify
 from glossaryrag.io import append_jsonl, read_jsonl
 from glossaryrag.metrics import term_success
@@ -42,6 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--model-key", required=True)
     parser.add_argument("--study-config", type=Path, required=True)
     parser.add_argument("--tier", type=Path, required=True)
+    parser.add_argument("--selected-pairs", type=Path)
     parser.add_argument("--training-output", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--variant", choices=VARIANTS, required=True)
@@ -89,6 +92,13 @@ def _prepare_variant(
         return model, tokenizer, None
 
     base_embedding_rows = int(model.get_input_embeddings().weight.shape[0])
+    if args.selected_pairs is not None:
+        inventory = selected_token_inventory(
+            tokenizer,
+            selected_pairs_path=args.selected_pairs,
+            tier_path=args.tier,
+        )
+        register_existing_tokens(tokenizer, inventory["existing"], tokenizers)
     plan = expand_tokenizer(
         tokenizer,
         args.tier,

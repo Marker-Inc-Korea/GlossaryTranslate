@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "status": "FAILED_BEFORE_OPTIMIZER_STEP",
+  "chain_id": "ordered-full-922814e-gemma-first",
+  "git_commit": "922814e8a0cbc1f950a57e58cb4de749748a966e",
+  "jobs": {
+    "gemma4_stage1": {
+      "slurm_job_id": "16807",
+      "state": "FAILED",
+      "elapsed": "00:12:25",
+      "failure_phase": "selected-token occurrence check after full stage-1 tokenization and before validation or optimizer construction"
+    },
+    "qwen4_stage1": {
+      "slurm_job_id": "16808",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "16809",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "16810",
+      "state": "CANCELLED_AFTER_DEPENDENCY_FAILURE"
+    }
+  },
+  "evidence": {
+    "selected_canonical_token_rows": 871,
+    "observed_selected_token_rows": 868,
+    "unobserved_selected_existing_rows": 3,
+    "optimizer_updates": 0,
+    "gpu_preflight_passed": true
+  },
+  "cause": "Three selected surfaces encoded as one exact existing ID in isolation but used different boundary-specific IDs inside every contextual SFT sentence. The v7 input preflight guaranteed contextual exposure for newly added tier rows, while existing rows became trainable only in the later v10 implementation.",
+  "remedy": "Atomically register each selected existing surface whose literal vocabulary entry maps to the unchanged base ID; otherwise preserve base tokenization and require natural contextual occurrence. Reject any vocabulary-size or ID change, verify save/reload, and apply identical tokenizer behavior in expanded-init and trained evaluation.",
+  "preservation": "The failed ignored output and Slurm log remain unchanged and no optimizer state exists to reuse"
+}
