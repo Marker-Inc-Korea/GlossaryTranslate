@@ -257,7 +257,11 @@ The current run trains all selected existing and new token adapter rows, stages 
 gradient norm through CPU, checks gradients before AdamW and parameters/optimizer
 state afterward, and writes resumable checkpoints every 100 updates. Evidence and the
 replacement declaration are `failure_mined_ordered_training_attempt_v9.json` and
-`failure_mined_ordered_training_plan_v10.json`.
+`failure_mined_ordered_training_plan_v10.json`. After the replacement waited for two
+GPUs without starting, the resource-equivalent one-GPU Gemma path was restored; its
+earlier 10,000 plus 2,000 row run peaked at 65.42 GiB. The current v11 order is Gemma
+stage 1, Qwen stage 1, Gemma remaining data, then Qwen remaining data, with testing
+after every phase. See `failure_mined_ordered_training_plan_v11.json`.
 
 ## Public data and licenses
 
@@ -302,7 +306,7 @@ replacement declaration are `failure_mined_ordered_training_attempt_v9.json` and
 5. Keep documentation usable for translation companies and organizations with their
    own terminology standards.
 6. Complete the declared ordered v7 full run and preserve phase-level predictions:
-   Qwen4 stage 1, Gemma4 stage 1, Qwen4 remaining data, then Gemma4 remaining data.
+   Gemma4 stage 1, Qwen4 stage 1, Gemma4 remaining data, then Qwen4 remaining data.
 
 ## Starting a new OMX session
 

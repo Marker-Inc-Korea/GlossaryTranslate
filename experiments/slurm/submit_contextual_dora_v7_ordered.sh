@@ -24,17 +24,17 @@ submit() {
   sbatch "${args[@]}" "$script"
 }
 
-a_stage1="$(submit "" experiments/slurm/run_contextual_dora_v7_ordered_qwen4_stage1.sbatch)"
-b_stage1="$(submit "$a_stage1" experiments/slurm/run_contextual_dora_v7_ordered_gemma_stage1.sbatch)"
-a_stage2="$(submit "$b_stage1" experiments/slurm/run_contextual_dora_v7_ordered_qwen4_stage2.sbatch)"
-b_stage2="$(submit "$a_stage2" experiments/slurm/run_contextual_dora_v7_ordered_gemma_stage2.sbatch)"
+gemma_stage1="$(submit "" experiments/slurm/run_contextual_dora_v7_ordered_gemma_stage1.sbatch)"
+qwen_stage1="$(submit "$gemma_stage1" experiments/slurm/run_contextual_dora_v7_ordered_qwen4_stage1.sbatch)"
+gemma_stage2="$(submit "$qwen_stage1" experiments/slurm/run_contextual_dora_v7_ordered_gemma_stage2.sbatch)"
+qwen_stage2="$(submit "$gemma_stage2" experiments/slurm/run_contextual_dora_v7_ordered_qwen4_stage2.sbatch)"
 
 cat <<EOF
 ORDERED_V7_SUBMITTED
 CHAIN_ID=$CHAIN_ID
 GIT_COMMIT=$commit
-A_STAGE1_QWEN4=$a_stage1
-B_STAGE1_GEMMA4=$b_stage1
-A_STAGE2_QWEN4=$a_stage2
-B_STAGE2_GEMMA4=$b_stage2
+GEMMA4_STAGE1=$gemma_stage1
+QWEN4_STAGE1=$qwen_stage1
+GEMMA4_STAGE2=$gemma_stage2
+QWEN4_STAGE2=$qwen_stage2
 EOF

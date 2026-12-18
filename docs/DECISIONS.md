@@ -942,3 +942,24 @@ failure evidence is
 and pass the local gate before submitting the replacement Slurm dependency chain.
 Raw SFT, token strings, adapters, checkpoints, and `.omx/` remain outside product
 commits.
+
+## 33. Start the ordered full run with the viable one-GPU Gemma path
+
+**Date:** 2026-12-18
+
+**Decision:** Supersede the v10 execution order and Gemma resource request without
+changing data, trainable parameters, optimization, stage boundaries, or evaluations.
+Run Gemma stage 1 first on one RTX PRO 6000, then Qwen stage 1 on two GPUs, Gemma
+remaining-data training on one GPU, and Qwen remaining-data training on two GPUs.
+
+**Reason:** The two-GPU Qwen-first replacement remained pending while no clean pair
+was schedulable. Gemma does not require two GPUs: the preserved v7 one-GPU pilot
+completed its declared 10,000 contextual and 2,000 remaining rows with a 65.42 GiB
+peak on a 96 GiB RTX PRO 6000. Requesting two GPUs for Gemma therefore delayed useful
+work without changing the method. The structural checks, finite checks, checkpointing,
+and phase-level paired evaluations remain unchanged.
+
+**Execution:** The declaration is
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v11.json`. Submit all
+GPU work through Slurm and preserve every superseded pending or failed chain. Do not
+commit node names, private paths, raw data, learned artifacts, or `.omx/` state.

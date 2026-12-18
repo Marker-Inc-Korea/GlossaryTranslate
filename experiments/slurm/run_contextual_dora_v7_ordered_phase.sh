@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-MODEL_KEY="${1:?Pass qwen4-35b-a3b or gemma4-31b-2gpu}"
+MODEL_KEY="${1:?Pass qwen4-35b-a3b, gemma4-31b, or gemma4-31b-2gpu}"
 PHASE="${2:?Pass stage1 or stage2}"
 : "${PROJECT_DIR:?Set PROJECT_DIR to the committed repository root}"
 : "${CACHE_ROOT:?Set CACHE_ROOT to the shared Hugging Face cache root}"
@@ -10,6 +10,7 @@ PHASE="${2:?Pass stage1 or stage2}"
 
 case "$MODEL_KEY" in
   qwen4-35b-a3b) EXPECTED_GPUS=2; DATA_KEY=qwen4-35b-a3b ;;
+  gemma4-31b) EXPECTED_GPUS=1; DATA_KEY=gemma4-31b ;;
   gemma4-31b-2gpu) EXPECTED_GPUS=2; DATA_KEY=gemma4-31b ;;
   *) echo "Unsupported v7 model key: $MODEL_KEY" >&2; exit 2 ;;
 esac
@@ -24,7 +25,7 @@ esac
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
 MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
-PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v10.json"
+PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v11.json"
 INPUT_RESULT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_exact_input_result_v7.json"
 FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"
 SOURCE_ROOT="$PROJECT_DIR/results/contextual-dora-failure-mined-v6"
