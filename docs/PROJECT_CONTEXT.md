@@ -304,6 +304,16 @@ trainable-token wrapper in both training and trained-model evaluation. See
 `failure_mined_ordered_training_attempt_v15.json` and
 `failure_mined_ordered_training_plan_v15.json`.
 
+The corrected two-GPU run reached 300 optimizer updates with finite losses but then
+exhausted the user's storage quota while atomically writing the 300-step checkpoint.
+The complete 200-step adapter, optimizer, scheduler, cursor, and RNG checkpoint was
+validated and retained; the obsolete 100-step and incomplete 300-step copies were
+removed. The v16 replacement resumes from step 200, retains one rolling checkpoint,
+and pre-prunes obsolete completed checkpoints before creating the next temporary
+copy while always preserving one recovery point. See
+`failure_mined_ordered_training_attempt_v16.json` and
+`failure_mined_ordered_training_plan_v16.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0

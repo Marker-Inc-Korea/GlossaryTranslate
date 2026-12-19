@@ -1077,3 +1077,27 @@ defect, not a data, loss, or model-capacity failure.
 aggregate failure record and replacement declaration are
 `experiments/contextual_dora/failure_mined_ordered_training_attempt_v15.json` and
 `experiments/contextual_dora/failure_mined_ordered_training_plan_v15.json`.
+
+## 38. Resume Gemma from step 200 and bound atomic checkpoint storage
+
+**Date:** 2026-12-19
+
+**Decision:** Resume the two-GPU Gemma stage-1 run from its complete 200-step
+checkpoint rather than repeat completed updates. Keep one rolling checkpoint in the
+replacement output. Before writing an atomic temporary checkpoint, prune completed
+checkpoints down to `keep - 1`; this preserves one known-good recovery point when two
+are retained and prevents the temporary copy from exceeding the storage quota. Run
+the normal retention pass again after the atomic rename.
+
+**Reason:** Job `16848` trained normally through update 300, with recent mean loss
+falling from 6.7255 at step 10 to 1.4951 at step 300. It failed only when the
+300-step checkpoint manifest write returned `ENOSPC`; the adapter and optimizer
+temporary files had already consumed the remaining quota. The 200-step checkpoint is
+complete and records cursor position 3,200. The incomplete 300-step temporary copy
+and obsolete 100-step checkpoint were removed after the job stopped, leaving the
+validated 200-step recovery point intact.
+
+**Execution:** Preserve the failed run and loss log. The aggregate failure record
+and replacement declaration are
+`experiments/contextual_dora/failure_mined_ordered_training_attempt_v16.json` and
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v16.json`.

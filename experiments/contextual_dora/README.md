@@ -427,7 +427,7 @@ Stage 2 resumes the same model's stage-1 adapter, freezes the embedding deltas, 
 trains DoRA on the previously unused remaining rows. Every phase is followed by
 paired evaluation before the next dependent job can start. GPU execution remains
 Slurm-only. Both models request two RTX PRO 6000 GPUs. See
-`failure_mined_ordered_training_plan_v15.json` and
+`failure_mined_ordered_training_plan_v16.json` and
 `failure_mined_bpe_merge_preflight_v13.json`; prior plans and failed attempts remain
 preserved.
 

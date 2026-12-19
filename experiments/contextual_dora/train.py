@@ -342,6 +342,15 @@ def _checkpoint_step(path: Path) -> int:
         return -1
 
 
+def _prune_training_checkpoints(stage_root: Path, retain: int) -> None:
+    completed = sorted(
+        (path for path in stage_root.glob("step-*") if path.is_dir()),
+        key=_checkpoint_step,
+    )
+    for old in completed[: max(0, len(completed) - retain)]:
+        shutil.rmtree(old)
+
+
 def save_training_checkpoint(
     checkpoint_root: Path,
     *,
@@ -361,6 +370,10 @@ def save_training_checkpoint(
     temporary = stage_root / f".step-{optimizer_steps:08d}.tmp"
     if final.exists() or temporary.exists():
         raise RuntimeError(f"checkpoint path already exists: {final}")
+    # Preserve one known-good checkpoint while freeing enough room for the next
+    # atomic temporary copy. Without this pre-prune, writing the temporary copy can
+    # exceed a user quota before the post-rename retention pass gets a chance to run.
+    _prune_training_checkpoints(stage_root, max(0, keep - 1))
     temporary.mkdir(parents=True)
     model.save_pretrained(temporary / "adapter", save_embedding_layers=False)
     training_state = {
@@ -386,12 +399,7 @@ def save_training_checkpoint(
         },
     )
     temporary.rename(final)
-    completed = sorted(
-        (path for path in stage_root.glob("step-*") if path.is_dir()),
-        key=_checkpoint_step,
-    )
-    for old in completed[: max(0, len(completed) - keep)]:
-        shutil.rmtree(old)
+    _prune_training_checkpoints(stage_root, keep)
     dump_json_stdout(
         {
             "event": "checkpoint",

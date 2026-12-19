@@ -128,6 +128,7 @@ from experiments.contextual_dora.select_joint_failures import (
 from experiments.contextual_dora.select_training_prefix import minimum_coverage_prefix
 from experiments.contextual_dora.select_training_tier import select_training_tier
 from experiments.contextual_dora.train import (
+    _prune_training_checkpoints,
     host_staged_clip_grad_norm,
     masked_sft_example,
     selected_token_inventory,
@@ -3481,6 +3482,18 @@ def test_stage1_output_validation_requires_matching_completed_phase(
             tier_path=tier,
             sft_path=sft,
         )
+
+
+def test_checkpoint_preprune_keeps_newest_recovery_point(tmp_path: Path) -> None:
+    stage_root = tmp_path / "contextual"
+    for step in (100, 200, 300):
+        checkpoint = stage_root / f"step-{step:08d}"
+        checkpoint.mkdir(parents=True)
+        (checkpoint / "marker").write_text(str(step), encoding="utf-8")
+
+    _prune_training_checkpoints(stage_root, 1)
+
+    assert [path.name for path in stage_root.iterdir()] == ["step-00000300"]
 
 
 def test_training_checkpoint_requires_matching_inputs_and_settings(tmp_path: Path) -> None:
