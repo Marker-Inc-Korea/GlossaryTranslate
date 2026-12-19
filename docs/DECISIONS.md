@@ -1168,3 +1168,29 @@ trainable parameters, optimizer settings, checkpoint policy, phase order, or pai
 evaluations. The aggregate record and replacement declaration are
 `experiments/contextual_dora/failure_mined_ordered_training_attempt_v19.json` and
 `experiments/contextual_dora/failure_mined_ordered_training_plan_v19.json`.
+
+## 42. Require a stable, uncontaminated Slurm GPU allocation
+
+**Date:** 2026-12-20
+
+**Decision:** Do not load model weights merely because both assigned GPUs pass one
+free-memory sample. Require five consecutive 60-second checks in which every device
+has at least 88 GiB free and no compute process other than the readiness process is
+present on either assigned GPU. Permit the generic submission entry point to target
+a scheduler node at runtime so multiple node candidates can be monitored without
+committing private node names.
+
+**Reason:** The v19 allocation passed its 59 GiB point-in-time floor, after which
+compute processes outside its Slurm job consumed substantial memory on both devices.
+Gemma's weight load took 9 minutes 57 seconds instead of the earlier clean 1 minute
+53 seconds. It completed loading but had performed zero optimizer updates when
+cancelled. A free-memory threshold alone cannot distinguish a stable allocation from
+a temporarily quiet contaminated device.
+
+**Execution:** Preserve the cancelled v19 log and submit fresh, distinct chain IDs
+to scheduler candidates. Only a chain that passes the stable clean-allocation window
+may load the model. Keep the unchanged data, model revision, BPE behavior, trainable
+parameters, optimizer, checkpoint policy, phase order, and paired evaluations. The
+aggregate record and replacement declaration are
+`experiments/contextual_dora/failure_mined_ordered_training_attempt_v20.json` and
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v20.json`.

@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "status": "CANCELLED_DURING_CONTAMINATED_MODEL_LOAD",
+  "chain_id": "ordered-full-5d9d4f439081",
+  "git_commit": "5d9d4f43908183094799b7600a7f39c04f1f8cba",
+  "jobs": {
+    "gemma4_stage1": {
+      "slurm_job_id": "17371",
+      "state": "CANCELLED",
+      "elapsed": "00:11:10",
+      "allocated_gpus": 2,
+      "optimizer_updates": 0,
+      "phase": "completed weight loading on GPUs contaminated by compute processes outside the Slurm job"
+    },
+    "qwen4_stage1": {
+      "slurm_job_id": "17372",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "17373",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "17374",
+      "state": "CANCELLED_BEFORE_START"
+    }
+  },
+  "weight_load_seconds": 597,
+  "clean_reference_weight_load_seconds": 113,
+  "reason": "Compute processes outside the assigned Slurm job entered both devices after the point-in-time readiness check, causing severe contention and an unsafe memory margin.",
+  "replacement": "experiments/contextual_dora/failure_mined_ordered_training_plan_v20.json",
+  "preservation": "Preserve the allocation log; do not record private account, process-path, or node details in the public repository."
+}

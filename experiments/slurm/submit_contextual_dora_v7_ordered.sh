@@ -18,6 +18,9 @@ submit() {
   local dependency="$1"
   local script="$2"
   local args=(--parsable --export=ALL)
+  if [[ -n "${TARGET_NODE:-}" ]]; then
+    args+=(--nodelist="$TARGET_NODE")
+  fi
   if [[ -n "$dependency" ]]; then
     args+=(--dependency="afterok:$dependency")
   fi
@@ -30,7 +33,7 @@ gemma_stage2="$(submit "$qwen_stage1" experiments/slurm/run_contextual_dora_v7_o
 qwen_stage2="$(submit "$gemma_stage2" experiments/slurm/run_contextual_dora_v7_ordered_qwen4_stage2.sbatch)"
 
 cat <<EOF
-ORDERED_BPE_V19_SUBMITTED
+ORDERED_BPE_V20_SUBMITTED
 CHAIN_ID=$CHAIN_ID
 GIT_COMMIT=$commit
 GEMMA4_STAGE1=$gemma_stage1

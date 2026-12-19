@@ -25,7 +25,7 @@ esac
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
 MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
-PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v19.json"
+PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v20.json"
 BPE_PREFLIGHT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json"
 INPUT_RESULT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_exact_input_result_v7.json"
 FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"
@@ -98,7 +98,9 @@ mkdir -p "$RUN_DIR" "$PROJECT_DIR/logs"
 cd "$PROJECT_DIR"
 
 "$PYTHON" - "$EXPECTED_GPUS" "${GPU_FREE_MEMORY_WAIT_SECONDS:-43200}" \
-  "${GPU_MIN_FREE_GIB:-59}" <<'PY'
+  "${GPU_MIN_FREE_GIB:-88}" "${GPU_CLEAN_STREAK_CHECKS:-5}" <<'PY'
+import os
+import subprocess
 import time
 import sys
 import torch
@@ -106,9 +108,40 @@ import torch
 expected = int(sys.argv[1])
 wait_seconds = int(sys.argv[2])
 minimum_free_gib = float(sys.argv[3])
+required_clean_checks = int(sys.argv[4])
+if required_clean_checks < 1:
+    raise SystemExit("GPU_CLEAN_STREAK_CHECKS must be positive")
 if torch.cuda.device_count() != expected:
     raise SystemExit(f"expected {expected} Slurm GPU(s), found {torch.cuda.device_count()}")
+assigned_uuids = {
+    str(torch.cuda.get_device_properties(index).uuid).removeprefix("GPU-").lower()
+    for index in range(expected)
+}
+
+
+def foreign_compute_process_count():
+    output = subprocess.check_output(
+        [
+            "nvidia-smi",
+            "--query-compute-apps=gpu_uuid,pid",
+            "--format=csv,noheader,nounits",
+        ],
+        text=True,
+    )
+    foreign = set()
+    for raw_line in output.splitlines():
+        if not raw_line.strip():
+            continue
+        gpu_uuid, raw_pid = (part.strip() for part in raw_line.split(",", 1))
+        normalized_uuid = gpu_uuid.removeprefix("GPU-").lower()
+        pid = int(raw_pid)
+        if normalized_uuid in assigned_uuids and pid != os.getpid():
+            foreign.add((normalized_uuid, pid))
+    return len(foreign)
+
+
 deadline = time.monotonic() + wait_seconds
+clean_streak = 0
 while True:
     ready = True
     for index in range(expected):
@@ -121,7 +154,19 @@ while True:
         if total_gib < 90:
             raise SystemExit("assigned GPU is not an RTX PRO 6000 class device")
         ready = ready and free_gib >= minimum_free_gib
-    if ready:
+    foreign_count = foreign_compute_process_count()
+    if ready and foreign_count == 0:
+        clean_streak += 1
+    else:
+        clean_streak = 0
+    print(
+        "SLURM_GPU_CLEAN_STREAK",
+        f"{clean_streak}/{required_clean_checks}",
+        "FOREIGN_COMPUTE_PROCESSES",
+        foreign_count,
+        flush=True,
+    )
+    if clean_streak >= required_clean_checks:
         break
     remaining = deadline - time.monotonic()
     if remaining <= 0:
@@ -148,7 +193,7 @@ else
   training_phase_args+=(--resume-stage1-output "$STAGE1_OUTPUT")
 fi
 
-echo "ORDERED_BPE_V19_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
+echo "ORDERED_BPE_V20_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
 "$PYTHON" experiments/contextual_dora/train.py \
   --model-config "$MODEL_CONFIG" \
   --model-key "$MODEL_KEY" \
@@ -214,4 +259,4 @@ for suite in validation heldout fixed-test; do
     --output "$evaluation_dir/summary.json"
 done
 
-echo "ORDERED_BPE_V19_COMPLETE CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
+echo "ORDERED_BPE_V20_COMPLETE CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"

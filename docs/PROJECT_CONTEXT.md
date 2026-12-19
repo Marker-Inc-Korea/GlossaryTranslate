@@ -341,6 +341,16 @@ checkpoint, phase-order, or evaluation setting. See
 `failure_mined_ordered_training_attempt_v19.json` and
 `failure_mined_ordered_training_plan_v19.json`.
 
+The v19 allocation passed its point-in-time memory floor, but compute processes not
+associated with its Slurm job entered both assigned devices during model loading.
+The load completed but training had not begun when the run was cancelled. The v20
+declaration requires five consecutive checks with at least 88 GiB free and no
+foreign compute process on either assigned GPU before model loading. Submission can
+also target one of multiple scheduler candidates without recording private node
+names in this public repository. See
+`failure_mined_ordered_training_attempt_v20.json` and
+`failure_mined_ordered_training_plan_v20.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
