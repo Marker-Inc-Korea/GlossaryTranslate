@@ -1148,3 +1148,23 @@ grow without bound.
 its unstarted dependents. The aggregate record and replacement declaration are
 `experiments/contextual_dora/failure_mined_ordered_training_attempt_v18.json` and
 `experiments/contextual_dora/failure_mined_ordered_training_plan_v18.json`.
+
+## 41. Account for the readiness check's CUDA context
+
+**Date:** 2026-12-20
+
+**Decision:** Lower the two-GPU startup readiness floor from 60 GiB to 59 GiB per
+assigned device and otherwise repeat the fresh step-zero v18 declaration unchanged.
+
+**Reason:** The limiting device stabilized at 59.95 GiB free after unrelated load
+fell, but the readiness process itself creates a small CUDA context before measuring
+free memory. The strict 60 GiB comparison therefore prevented startup by about 0.05
+GiB even though the same configuration's measured peak is 37.40 GiB per GPU. A 59
+GiB floor still provides more than 21 GiB of measured headroom.
+
+**Execution:** Cancel v18 before model loading or optimizer updates, preserve its
+log, and submit v19 from step zero. Do not change data, model revision, BPE behavior,
+trainable parameters, optimizer settings, checkpoint policy, phase order, or paired
+evaluations. The aggregate record and replacement declaration are
+`experiments/contextual_dora/failure_mined_ordered_training_attempt_v19.json` and
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v19.json`.

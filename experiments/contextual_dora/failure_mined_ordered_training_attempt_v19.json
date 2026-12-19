@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "status": "CANCELLED_BEFORE_MODEL_LOAD_FOR_READINESS_THRESHOLD_ADJUSTMENT",
+  "chain_id": "ordered-full-608a88d8-fresh2",
+  "git_commit": "608a88d68c583f51d8866e55bae80a3700e2886b",
+  "jobs": {
+    "gemma4_stage1": {
+      "slurm_job_id": "17293",
+      "state": "CANCELLED",
+      "allocated_gpus": 2,
+      "optimizer_updates": 0,
+      "phase": "GPU memory readiness wait before model loading"
+    },
+    "qwen4_stage1": {
+      "slurm_job_id": "17294",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "17295",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "17296",
+      "state": "CANCELLED_BEFORE_START"
+    }
+  },
+  "observed_free_memory_gib": {
+    "limiting_device": 59.95,
+    "other_device": 89.67
+  },
+  "reason": "The limiting device was about 0.05 GiB below the 60 GiB readiness floor after the readiness process created its CUDA context. No model weights were loaded and no optimizer update occurred.",
+  "replacement": "experiments/contextual_dora/failure_mined_ordered_training_plan_v19.json",
+  "preservation": "Preserve the allocation log; the replacement changes only the startup readiness floor."
+}

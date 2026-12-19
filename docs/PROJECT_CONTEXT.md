@@ -332,6 +332,15 @@ from the completed portion of the same Gemma configuration. See
 `failure_mined_ordered_training_attempt_v18.json` and
 `failure_mined_ordered_training_plan_v18.json`.
 
+The fresh v18 allocation later reached 59.95 GiB free on its limiting device but
+remained before model loading because the readiness floor was 60 GiB and the
+readiness process itself held a small CUDA context. The v19 declaration lowers only
+that startup floor to 59 GiB. This still leaves more than 21 GiB above the measured
+37.40 GiB per-GPU peak and changes no data, model, trainable parameter, optimizer,
+checkpoint, phase-order, or evaluation setting. See
+`failure_mined_ordered_training_attempt_v19.json` and
+`failure_mined_ordered_training_plan_v19.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
