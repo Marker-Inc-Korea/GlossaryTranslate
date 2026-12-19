@@ -25,7 +25,7 @@ esac
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
 MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
-PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v20.json"
+PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v21.json"
 BPE_PREFLIGHT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json"
 INPUT_RESULT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_exact_input_result_v7.json"
 FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"
@@ -98,7 +98,8 @@ mkdir -p "$RUN_DIR" "$PROJECT_DIR/logs"
 cd "$PROJECT_DIR"
 
 "$PYTHON" - "$EXPECTED_GPUS" "${GPU_FREE_MEMORY_WAIT_SECONDS:-43200}" \
-  "${GPU_MIN_FREE_GIB:-88}" "${GPU_CLEAN_STREAK_CHECKS:-5}" <<'PY'
+  "${GPU_MIN_FREE_GIB:-80}" "${GPU_CLEAN_STREAK_CHECKS:-5}" \
+  "${GPU_MAX_FOREIGN_COMPUTE_PROCESSES:-1}" <<'PY'
 import os
 import subprocess
 import time
@@ -109,8 +110,11 @@ expected = int(sys.argv[1])
 wait_seconds = int(sys.argv[2])
 minimum_free_gib = float(sys.argv[3])
 required_clean_checks = int(sys.argv[4])
+maximum_foreign_processes = int(sys.argv[5])
 if required_clean_checks < 1:
     raise SystemExit("GPU_CLEAN_STREAK_CHECKS must be positive")
+if maximum_foreign_processes < 0:
+    raise SystemExit("GPU_MAX_FOREIGN_COMPUTE_PROCESSES must be non-negative")
 if torch.cuda.device_count() != expected:
     raise SystemExit(f"expected {expected} Slurm GPU(s), found {torch.cuda.device_count()}")
 assigned_uuids = {
@@ -155,7 +159,7 @@ while True:
             raise SystemExit("assigned GPU is not an RTX PRO 6000 class device")
         ready = ready and free_gib >= minimum_free_gib
     foreign_count = foreign_compute_process_count()
-    if ready and foreign_count == 0:
+    if ready and foreign_count <= maximum_foreign_processes:
         clean_streak += 1
     else:
         clean_streak = 0
@@ -193,7 +197,7 @@ else
   training_phase_args+=(--resume-stage1-output "$STAGE1_OUTPUT")
 fi
 
-echo "ORDERED_BPE_V20_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
+echo "ORDERED_BPE_V21_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
 "$PYTHON" experiments/contextual_dora/train.py \
   --model-config "$MODEL_CONFIG" \
   --model-key "$MODEL_KEY" \
@@ -259,4 +263,4 @@ for suite in validation heldout fixed-test; do
     --output "$evaluation_dir/summary.json"
 done
 
-echo "ORDERED_BPE_V20_COMPLETE CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
+echo "ORDERED_BPE_V21_COMPLETE CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"

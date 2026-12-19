@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "status": "CANCELLED_BEFORE_MODEL_LOAD",
+  "git_commit": "0c81c7c44aa2b5d4b60b2a1b2a05122ceb2dfbfe",
+  "candidates": {
+    "candidate_a": {
+      "gemma4_stage1_job": 17377,
+      "dependent_jobs": [17378, 17379, 17380],
+      "state": "CANCELLED",
+      "elapsed": "00:25:14",
+      "optimizer_updates": 0
+    },
+    "candidate_b": {
+      "gemma4_stage1_job": 17381,
+      "dependent_jobs": [17382, 17383, 17384],
+      "state": "CANCELLED_BEFORE_START",
+      "optimizer_updates": 0
+    }
+  },
+  "reason": "The zero-foreign-process readiness condition prevented model loading despite 84.8 GiB and 94.4 GiB free on the assigned devices. This exceeded the measured 37.4 GiB training peak by at least 47.4 GiB per device.",
+  "replacement": "experiments/contextual_dora/failure_mined_ordered_training_plan_v21.json",
+  "preservation": "Preserve prior allocation logs; do not record private account, process-path, or node details in the public repository."
+}
