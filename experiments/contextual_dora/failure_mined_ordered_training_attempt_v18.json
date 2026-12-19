@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "status": "CANCELLED_BY_USER_TO_RESTART_FROM_STEP_ZERO",
+  "chain_id": "ordered-full-17d4fb96bbf1",
+  "git_commit": "17d4fb96bbf1bc714e343f0d3ccfd8dcc43ea05d",
+  "jobs": {
+    "gemma4_stage1": {
+      "slurm_job_id": "17116",
+      "state": "CANCELLED",
+      "elapsed": "03:31:08",
+      "allocated_gpus": 2,
+      "optimizer_updates": 0,
+      "phase": "GPU memory readiness wait before model loading"
+    },
+    "qwen4_stage1": {
+      "slurm_job_id": "17117",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "17118",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "17119",
+      "state": "CANCELLED_BEFORE_START"
+    }
+  },
+  "reason": "The user explicitly rejected resuming only 200 completed optimizer steps and requested a clean restart from step zero. The waiting job was cancelled before model loading or an optimizer update.",
+  "replacement": "experiments/contextual_dora/failure_mined_ordered_training_plan_v18.json",
+  "preservation": "The prior complete step-200 checkpoint remains preserved as historical recovery evidence but is not loaded by the replacement."
+}

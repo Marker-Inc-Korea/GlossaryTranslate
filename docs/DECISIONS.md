@@ -1126,3 +1126,25 @@ from the same validated step-200 checkpoint. The aggregate failure record and
 replacement declaration are
 `experiments/contextual_dora/failure_mined_ordered_training_attempt_v17.json` and
 `experiments/contextual_dora/failure_mined_ordered_training_plan_v17.json`.
+
+## 40. Restart Gemma stage 1 from step zero
+
+**Date:** 2026-12-19
+
+**Decision:** Cancel the step-200 recovery job before it loads the model and restart
+Gemma stage 1 from step zero at the user's explicit request. Preserve the prior
+checkpoint as historical evidence but do not load its adapter, optimizer, scheduler,
+cursor, or RNG state. Keep the same data, BPE construction, trainable parameters,
+optimizer settings, two-GPU request, phase order, and evaluations.
+
+**Readiness and storage:** Require at least 60 GiB free on each assigned GPU. The
+same two-GPU configuration previously measured a 37.40 GiB per-GPU peak, leaving
+more than 22 GiB headroom at startup. Save every 100 optimizer steps and retain two
+checkpoints. Before each atomic temporary save, prune completed checkpoints to one,
+so one recovery point remains while the next is written and checkpoint copies cannot
+grow without bound.
+
+**Execution:** The cancelled wait performed zero optimizer updates. Preserve it and
+its unstarted dependents. The aggregate record and replacement declaration are
+`experiments/contextual_dora/failure_mined_ordered_training_attempt_v18.json` and
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v18.json`.

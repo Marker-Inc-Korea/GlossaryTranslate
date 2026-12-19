@@ -323,6 +323,15 @@ then resumes automatically without changing the data or training method. See
 `failure_mined_ordered_training_attempt_v17.json` and
 `failure_mined_ordered_training_plan_v17.json`.
 
+The v17 waiting replacement was then cancelled before model loading after the user
+explicitly requested a fresh step-zero run instead of recovering only 200 optimizer
+updates. The v18 declaration preserves but does not load that checkpoint. It keeps
+the bounded two-checkpoint atomic storage policy and starts when both assigned GPUs
+have 60 GiB free, leaving more than 22 GiB above the measured 37.40 GiB per-GPU peak
+from the completed portion of the same Gemma configuration. See
+`failure_mined_ordered_training_attempt_v18.json` and
+`failure_mined_ordered_training_plan_v18.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
