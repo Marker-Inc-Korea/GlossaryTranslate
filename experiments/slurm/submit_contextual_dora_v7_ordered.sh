@@ -30,7 +30,7 @@ gemma_stage2="$(submit "$qwen_stage1" experiments/slurm/run_contextual_dora_v7_o
 qwen_stage2="$(submit "$gemma_stage2" experiments/slurm/run_contextual_dora_v7_ordered_qwen4_stage2.sbatch)"
 
 cat <<EOF
-ORDERED_BPE_V16_SUBMITTED
+ORDERED_BPE_V17_SUBMITTED
 CHAIN_ID=$CHAIN_ID
 GIT_COMMIT=$commit
 GEMMA4_STAGE1=$gemma_stage1

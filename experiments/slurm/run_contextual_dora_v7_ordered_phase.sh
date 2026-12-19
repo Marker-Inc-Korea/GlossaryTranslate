@@ -25,7 +25,7 @@ esac
 
 PYTHON="${PYTHON:-$PROJECT_DIR/.gpu-venv/bin/python}"
 MODEL_CONFIG="$PROJECT_DIR/experiments/contextual_dora/models.json"
-PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v16.json"
+PLAN="$PROJECT_DIR/experiments/contextual_dora/failure_mined_ordered_training_plan_v17.json"
 BPE_PREFLIGHT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json"
 INPUT_RESULT="$PROJECT_DIR/experiments/contextual_dora/failure_mined_exact_input_result_v7.json"
 FIXED_TEST_CONFIG="$PROJECT_DIR/experiments/tokenizer_embedding/studies.json"
@@ -97,21 +97,35 @@ export TOKENIZERS_PARALLELISM=false
 mkdir -p "$RUN_DIR" "$PROJECT_DIR/logs"
 cd "$PROJECT_DIR"
 
-"$PYTHON" - "$EXPECTED_GPUS" <<'PY'
+"$PYTHON" - "$EXPECTED_GPUS" "${GPU_FREE_MEMORY_WAIT_SECONDS:-43200}" <<'PY'
+import time
 import sys
 import torch
 
 expected = int(sys.argv[1])
+wait_seconds = int(sys.argv[2])
 if torch.cuda.device_count() != expected:
     raise SystemExit(f"expected {expected} Slurm GPU(s), found {torch.cuda.device_count()}")
-for index in range(expected):
-    properties = torch.cuda.get_device_properties(index)
-    free_bytes, total_bytes = torch.cuda.mem_get_info(index)
-    free_gib = free_bytes / 1024**3
-    total_gib = total_bytes / 1024**3
-    print("SLURM_GPU", index, properties.name, properties.uuid, free_gib, flush=True)
-    if total_gib < 90 or free_gib < 88:
-        raise SystemExit("insufficient memory on a Slurm-assigned RTX PRO 6000 GPU")
+deadline = time.monotonic() + wait_seconds
+while True:
+    ready = True
+    for index in range(expected):
+        properties = torch.cuda.get_device_properties(index)
+        with torch.cuda.device(index):
+            free_bytes, total_bytes = torch.cuda.mem_get_info()
+        free_gib = free_bytes / 1024**3
+        total_gib = total_bytes / 1024**3
+        print("SLURM_GPU", index, properties.name, properties.uuid, free_gib, flush=True)
+        if total_gib < 90:
+            raise SystemExit("assigned GPU is not an RTX PRO 6000 class device")
+        ready = ready and free_gib >= 88
+    if ready:
+        break
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise SystemExit("assigned GPUs did not reach 88 GiB free before the wait timeout")
+    print("SLURM_GPU_MEMORY_WAIT", min(60, round(remaining)), flush=True)
+    time.sleep(min(60, remaining))
 PY
 
 training_phase_args=(--two-stage)
@@ -130,7 +144,7 @@ else
   training_phase_args+=(--resume-stage1-output "$STAGE1_OUTPUT")
 fi
 
-echo "ORDERED_BPE_V16_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
+echo "ORDERED_BPE_V17_START CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
 "$PYTHON" experiments/contextual_dora/train.py \
   --model-config "$MODEL_CONFIG" \
   --model-key "$MODEL_KEY" \
@@ -196,4 +210,4 @@ for suite in validation heldout fixed-test; do
     --output "$evaluation_dir/summary.json"
 done
 
-echo "ORDERED_BPE_V16_COMPLETE CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"
+echo "ORDERED_BPE_V17_COMPLETE CHAIN=$CHAIN_ID MODEL=$MODEL_KEY PHASE=$PHASE SURFACES=$TIER_SIZE"

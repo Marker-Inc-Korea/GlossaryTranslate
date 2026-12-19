@@ -1101,3 +1101,28 @@ validated 200-step recovery point intact.
 and replacement declaration are
 `experiments/contextual_dora/failure_mined_ordered_training_attempt_v16.json` and
 `experiments/contextual_dora/failure_mined_ordered_training_plan_v16.json`.
+
+## 39. Wait for usable memory on both Slurm-assigned GPUs
+
+**Date:** 2026-12-19
+
+**Decision:** Keep the two-GPU Gemma and Qwen declarations, but do not fail
+immediately when the scheduler-assigned devices are still occupied outside this
+experiment. From inside the valid Slurm allocation, poll both devices every 60
+seconds for up to twelve hours. Load the model and resume only after each device has
+at least 88 GiB free and at least 90 GiB total memory. If the timeout expires, stop
+before loading the model or updating the optimizer.
+
+**Reason:** Gemma resume job `17095` received two declared GPUs but stopped after 42
+seconds because at least one assigned RTX PRO 6000 had less than 7 GiB free. The
+model was never loaded and the complete step-200 checkpoint was unchanged. Failing
+the whole dependency chain immediately converts transient device contamination into
+manual resubmission work; waiting inside the allocation lets the unchanged run begin
+automatically when its assigned resources become genuinely usable.
+
+**Execution:** Do not record other users, process paths, node names, raw data, or
+learned artifacts in the public repository. Preserve the failed chain and resume
+from the same validated step-200 checkpoint. The aggregate failure record and
+replacement declaration are
+`experiments/contextual_dora/failure_mined_ordered_training_attempt_v17.json` and
+`experiments/contextual_dora/failure_mined_ordered_training_plan_v17.json`.

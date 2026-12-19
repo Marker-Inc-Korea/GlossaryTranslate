@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "status": "DECLARED_BEFORE_GPU_SUBMISSION",
+  "method": "Resume the two-GPU ordered BPE-merge Gemma stage from its validated 200-step checkpoint after both Slurm-assigned GPUs are actually ready",
+  "supersedes_execution_plan": "experiments/contextual_dora/failure_mined_ordered_training_plan_v16.json",
+  "unchanged_inputs_and_method": "All data hashes, BPE behavior, trainable parameter scopes, optimization settings, checkpoint policy, two-GPU resources, phase order, and evaluations are inherited from v16.",
+  "gemma_stage1_resume": {
+    "checkpoint": "results/contextual-dora-failure-mined-v7-exact/ordered-full/ordered-full-e17415c5a404/gemma4-31b-2gpu/stage1/training/checkpoints/contextual/step-00000200",
+    "optimizer_steps": 200,
+    "position": 3200,
+    "checkpoint_every_optimizer_steps": 100,
+    "keep_checkpoints": 1
+  },
+  "resource_readiness": {
+    "required_gpus": 2,
+    "minimum_total_memory_gib_per_gpu": 90,
+    "minimum_free_memory_gib_per_gpu": 88,
+    "poll_seconds": 60,
+    "maximum_wait_seconds": 43200,
+    "behavior": "Remain inside the valid Slurm allocation until both assigned devices pass, then load the model and resume. Exit without an optimizer update if the timeout expires."
+  },
+  "execution_order": [
+    "gemma4_stage1_resume_and_test",
+    "qwen4_stage1_train_and_test",
+    "gemma4_stage2_remaining_train_and_test",
+    "qwen4_stage2_remaining_train_and_test"
+  ],
+  "resources": {
+    "gemma4_gpus": 2,
+    "qwen4_gpus": 2,
+    "scheduler": "Slurm afterok dependency chain"
+  },
+  "input_evidence": {
+    "prior_plan": "experiments/contextual_dora/failure_mined_ordered_training_plan_v16.json",
+    "failed_attempt": "experiments/contextual_dora/failure_mined_ordered_training_attempt_v17.json",
+    "bpe_preflight": "experiments/contextual_dora/failure_mined_bpe_merge_preflight_v13.json"
+  },
+  "output_template": "results/contextual-dora-failure-mined-v7-exact/ordered-full/<chain-id>/<model-key>/<stage1-or-stage2>/",
+  "entrypoints": {
+    "phase": "experiments/slurm/run_contextual_dora_v7_ordered_phase.sh",
+    "submit": "experiments/slurm/submit_contextual_dora_v7_ordered.sh"
+  },
+  "preservation": "Do not modify or overwrite prior inputs, complete step-200 recovery data, failed logs, raw public-derived terms, learned artifacts, or .omx state."
+}

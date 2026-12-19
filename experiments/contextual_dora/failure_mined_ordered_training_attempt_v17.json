@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "status": "FAILED_BEFORE_MODEL_LOAD_ASSIGNED_GPUS_OCCUPIED",
+  "chain_id": "ordered-full-e64aeea0e32a",
+  "git_commit": "e64aeea0e32a0423397ecc35306a7b356dde97fc",
+  "jobs": {
+    "gemma4_stage1": {
+      "slurm_job_id": "17095",
+      "state": "FAILED",
+      "elapsed": "00:00:42",
+      "allocated_gpus": 2,
+      "optimizer_updates": 0,
+      "failure_phase": "Slurm GPU memory preflight before model loading",
+      "failure": "At least one assigned RTX PRO 6000 had less than 7 GiB free despite the two-GPU allocation"
+    },
+    "qwen4_stage1": {
+      "slurm_job_id": "17096",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "gemma4_stage2": {
+      "slurm_job_id": "17097",
+      "state": "CANCELLED_BEFORE_START"
+    },
+    "qwen4_stage2": {
+      "slurm_job_id": "17098",
+      "state": "CANCELLED_BEFORE_START"
+    }
+  },
+  "recovery": {
+    "checkpoint": "results/contextual-dora-failure-mined-v7-exact/ordered-full/ordered-full-e17415c5a404/gemma4-31b-2gpu/stage1/training/checkpoints/contextual/step-00000200",
+    "optimizer_steps": 200,
+    "position": 3200,
+    "complete": true
+  },
+  "root_cause": "The scheduler granted the requested GPU resources, but unrelated processes outside this experiment were already consuming the assigned devices. The job exited before loading model weights or changing optimizer state.",
+  "replacement": "experiments/contextual_dora/failure_mined_ordered_training_plan_v17.json",
+  "preservation": "Do not record other users, process paths, node names, raw data, or learned artifacts in the public repository."
+}

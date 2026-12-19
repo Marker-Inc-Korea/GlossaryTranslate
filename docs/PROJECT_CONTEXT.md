@@ -314,6 +314,15 @@ copy while always preserving one recovery point. See
 `failure_mined_ordered_training_attempt_v16.json` and
 `failure_mined_ordered_training_plan_v16.json`.
 
+The first step-200 resume submission received the declared two-GPU Slurm allocation,
+but the assigned devices were already occupied outside this experiment and had less
+than 7 GiB free. It therefore stopped before model loading or any optimizer update.
+The v17 replacement performs the same readiness check inside the valid allocation,
+waits up to twelve hours for both assigned devices to have at least 88 GiB free, and
+then resumes automatically without changing the data or training method. See
+`failure_mined_ordered_training_attempt_v17.json` and
+`failure_mined_ordered_training_plan_v17.json`.
+
 ## Public data and licenses
 
 - TICO-19: medical/public-health evaluation, CC0
